@@ -8,7 +8,6 @@ import pytest
 
 from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
     BenchmarkCase,
-    BenchmarkComponent,
     BenchmarkDefinition,
     PanelDefinition,
 )
@@ -34,7 +33,6 @@ _PANEL = PanelDefinition(
 _DEFINITION = BenchmarkDefinition(
     name="bench",
     objective="o",
-    components=(BenchmarkComponent(name="c", tasks=("t",)),),
     panels=(_PANEL,),
 )
 

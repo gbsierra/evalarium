@@ -14,8 +14,8 @@ import warnings
 
 from treekle import PlainTree, ReadError, from_plain, json_loads
 
-from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import Record
-from evalarium.experimental.gabriel.benchmarks.core.reporting.reports import write_json
+from evalarium.experimental.gabriel.lib.records import PlainRecord
+from evalarium.experimental.gabriel.lib.files import write_json
 
 
 if TYPE_CHECKING:
@@ -34,11 +34,11 @@ class RunReceipt:
     input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
     treatment: str | None = None
     native_ids: Mapping[str, str] = field(default_factory=dict[str, str])
-    artifacts: Record = field(default_factory=dict[str, PlainTree])
-    metrics: Record = field(default_factory=dict[str, PlainTree])
+    artifacts: PlainRecord = field(default_factory=dict[str, PlainTree])
+    metrics: PlainRecord = field(default_factory=dict[str, PlainTree])
     failure_reason: str | None = None
     eval_id: str | None = None
-    provenance: Record = field(default_factory=dict[str, PlainTree])
+    provenance: PlainRecord = field(default_factory=dict[str, PlainTree])
 
     def __post_init__(self) -> None:
         # pragma: no mutate[diagnostic-text] start -- Error wording is for people.

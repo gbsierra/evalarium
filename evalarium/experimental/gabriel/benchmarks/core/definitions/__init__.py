@@ -3,7 +3,6 @@
 from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
     BenchmarkCase,
     BenchmarkCategory,
-    BenchmarkComponent,
     BenchmarkDefinition,
     BenchmarkSplit,
     CaseManifest,
@@ -42,7 +41,6 @@ from evalarium.experimental.gabriel.benchmarks.core.definitions.splits import (
 __all__ = [
     "BenchmarkCase",
     "BenchmarkCategory",
-    "BenchmarkComponent",
     "BenchmarkDefinition",
     "BenchmarkSplit",
     "CaseManifest",

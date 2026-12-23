@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import shutil
 
-from evalarium.experimental.gabriel.benchmarks.core.acquisition.cache import sha256
+from evalarium.experimental.gabriel.lib.files import sha256
 
 
 if TYPE_CHECKING:

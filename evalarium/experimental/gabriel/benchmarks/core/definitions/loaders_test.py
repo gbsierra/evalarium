@@ -16,7 +16,6 @@ from evalarium.experimental.gabriel.benchmarks.core.config.configs import (
 )
 from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
     BenchmarkCase,
-    BenchmarkComponent,
     BenchmarkSplit,
     CaseSource,
     MetricDefinition,
@@ -208,19 +207,14 @@ def test_the_nearest_facts_file_decides(tmp_path: Path) -> None:
     assert not manifest_exists(tmp_path / "sub" / "x.yaml")
 
 
-def test_a_minimal_benchmark_has_one_component_per_objective(tmp_path: Path) -> None:
+def test_a_minimal_benchmark_is_rejected_without_panels(tmp_path: Path) -> None:
     path = _write(
         tmp_path / "b.json",
         {"schema": _BENCHMARK, "name": "b", "objective": "o"},
     )
 
-    benchmark = load_benchmark(path)
-
-    assert benchmark.components == (BenchmarkComponent(name="b", tasks=("o",)),)
-    assert benchmark.metadata == {}
-    assert benchmark.panels == ()
-    assert benchmark.provenance == ()
-    assert benchmark.aggregation == "mean"
+    with pytest.raises(ValueError, match="at least one panel"):
+        load_benchmark(path)
 
 
 def test_load_benchmark_rejects_another_schema(tmp_path: Path) -> None:
@@ -254,7 +248,6 @@ def test_load_benchmark_reads_every_declared_field(tmp_path: Path) -> None:
             "acquisition": "acq",
             "aggregation": "sum",
             "source_locks": {"a": "b"},
-            "components": [{"name": "c", "tasks": ["t"]}],
             "scorer": {"owner": "o"},
             "source_lock": "lock",
             "source_manifest": "sm",
@@ -301,7 +294,6 @@ def test_load_benchmark_reads_every_declared_field(tmp_path: Path) -> None:
 
     benchmark = load_benchmark(path)
 
-    assert benchmark.components == (BenchmarkComponent(name="c", tasks=("t",)),)
     assert (benchmark.repo, benchmark.topic) == ("repo", "topic")
     assert (benchmark.version, benchmark.status, benchmark.runner) == (
         "1",
@@ -671,9 +663,6 @@ def test_load_benchmark_from_topic_composes_enabled_panels(tmp_path: Path) -> No
     )
     assert benchmark.acquisition == str(tmp_path / "acq.json")
     assert [panel.identity for panel in benchmark.panels] == ["c/p"]
-    assert benchmark.components == (
-        BenchmarkComponent(name="c/p", tasks=("p objective",)),
-    )
     (category,) = benchmark.categories
     assert (category.name, category.objective, category.provenance_refs) == (
         "c",

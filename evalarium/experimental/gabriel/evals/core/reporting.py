@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Protocol
 
 import math
 
-from evalarium.experimental.gabriel.benchmarks.core.reporting.reports import write_json
+from evalarium.experimental.gabriel.lib.files import write_json
 
 
 if TYPE_CHECKING:

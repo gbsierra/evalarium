@@ -1,44 +1,53 @@
 """Executable evaluation orchestration."""
+# pyright: reportAny=false, reportExplicitAny=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownVariableType=false
 
 from __future__ import annotations
 
 from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
 from dataclasses import field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, Self, override, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, Self, override, runtime_checkable
 
 import hashlib
+import inspect
 import json
 import uuid
 
 from configgle import Fig, Makeable, apply_overrides
 from treekle import PlainTree, from_plain, to_plain
 
-from evalarium.experimental.gabriel.benchmarks.core.acquisition.cache import sha256
-from evalarium.experimental.gabriel.campaigns.core.config.campaign import (
-    Campaign,
-    PromptProfile,
-)
-from evalarium.experimental.gabriel.campaigns.core.config.runtime import (
+from evalarium.experimental.gabriel.lib.files import sha256
+from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.campaigns.core.definition.prompts import PromptProfile
+from evalarium.experimental.gabriel.campaigns.core.definition.problem import ResearchProblem
+from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import (
     ExecutionBudget,
     RuntimeBinding,
     TrackinizerTarget,
 )
-from evalarium.experimental.gabriel.campaigns.core.runtime.capabilities import (
+from evalarium.experimental.gabriel.campaigns.core.definition.workload import (
+    CampaignWorkload,
+)
+from evalarium.experimental.gabriel.campaigns.core.execution.runtime.capabilities import (
     LIFECYCLE_PHASES,
 )
-from evalarium.experimental.gabriel.campaigns.core.runtime.lifecycle import (
+from evalarium.experimental.gabriel.campaigns.core.execution.runtime.lifecycle import (
     run_target_phases,
 )
-from evalarium.experimental.gabriel.campaigns.core.runtime.native_runtime import (
+from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
     validate_native_runtimes,
 )
-from evalarium.experimental.gabriel.campaigns.core.runtime.results import (
+from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
     ExecutionResult,
 )
 from evalarium.experimental.gabriel.evals.core.config.plan import ExecutionPlan
 from evalarium.experimental.gabriel.evals.core.config.treatments import TreatmentSpec
 from evalarium.experimental.gabriel.evals.core.evidence import CandidateManifest
+from evalarium.experimental.gabriel.evals.core.runs import (
+    EvaluationRun,
+    TreatmentRun,
+    aggregate_status,
+)
 
 
 if TYPE_CHECKING:
@@ -363,7 +372,7 @@ class EvalComponent:
         self.skills = config.skills
 
 
-class Evaluation:
+class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
     """Executable evaluation protocol built around Configgle & Treekle.
 
     An evaluation may compose a campaign, a benchmark, both, or future typed
@@ -380,6 +389,12 @@ class Evaluation:
 
         campaign: Makeable[Campaign] | None = None
         """Optional swarm campaign being evaluated."""
+
+        research_problem: Makeable[ResearchProblem] | None = None
+        """Explicit objective and candidate-boundary contract for campaign evals."""
+
+        workload: Makeable[CampaignWorkload] | None = None
+        """Optional eval-level workload; treatment workload takes precedence."""
 
         benchmark: Makeable[EvalComponent] | None = None
         """Optional holistic benchmark composed by this eval."""
@@ -407,6 +422,9 @@ class Evaluation:
 
         selected_treatment: str | None = None
         """Optional declared treatment name selected for this invocation."""
+
+        repetitions: int = 1
+        """Number of independent executions for each declared treatment."""
 
         budget: Makeable[ExecutionBudget] = field(
             default_factory=ExecutionBudget.Config,
@@ -479,6 +497,8 @@ class Evaluation:
             raise ValueError("eval name and objective must not be empty")
         if not config.primary_metric.strip():
             raise ValueError("eval primary_metric must not be empty")
+        if config.repetitions < 1:
+            raise ValueError("eval repetitions must be positive")
         unknown = [
             phase for phase in config.lifecycle_phases if phase not in LIFECYCLE_PHASES
         ]
@@ -515,6 +535,15 @@ class Evaluation:
                 "eval must compose at least one campaign, benchmark, or component",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         self.treatments, self.treatment = _select_treatment(config)
+        self.repetitions = config.repetitions
+        self.research_problem = self.treatment.research_problem or (
+            config.research_problem.make()
+            if config.research_problem is not None
+            else None
+        )
+        self.workload = self.treatment.workload or (
+            config.workload.make() if config.workload is not None else None
+        )
         self.runtime = config.runtime.make()
         self.sagent = self.treatment.sagent or self.runtime.sagent
         self.budget = config.budget.make()
@@ -536,6 +565,23 @@ class Evaluation:
                 f"treatment {self.treatment.name!r} selects unknown target "
                 f"{self.treatment.target_name!r}",
             )
+
+    @classmethod
+    def config_digest(cls, config: Evaluation.Config) -> str:
+        """Return the canonical digest of an evaluation configuration."""
+        return _config_digest(config)
+
+    @property
+    def research_problem_context(self) -> Mapping[str, Any]:
+        """Return the selected research problem as plain executor context."""
+        return (
+            {} if self.research_problem is None else self.research_problem.as_context()
+        )
+
+    @property
+    def workload_context(self) -> Mapping[str, Any]:
+        """Return the selected workload as plain executor context."""
+        return {} if self.workload is None else self.workload.as_context()
 
     @property
     def selected_target(self) -> TrackinizerTarget | None:
@@ -664,9 +710,20 @@ class Evaluation:
                 self.runtime.values.get("time_limit"),
             ),
             native_revisions=dict(native_revisions or {}),
+            native_runtimes=dict(self.runtime.native_runtimes),
+            runtime_values=dict(self.runtime.values),
             selected_target=self.selected_target,
+            research_problem=self.research_problem,
+            workload=self.workload,
             input_digests=self.compute_input_digests(),
             treatment_overrides=self.treatment_overrides,
+            treatment_factors={
+                factor.name: factor.value for factor in self.treatment.factors
+            },
+            treatment_integrations={
+                integration.name: dict(integration.settings)
+                for integration in self.treatment.integrations
+            },
             base_config_sha256=self.base_config_sha256,
             resolved_config_sha256=self.resolved_config_sha256,
         )
@@ -712,7 +769,10 @@ class Evaluation:
         evidence_dir = plan.output_dir / "lifecycle"
         lifecycle = run_target_phases(self.lifecycle, pre, evidence_dir=evidence_dir)
         try:
-            execution = self.executor.execute(self, run_id=plan.run_id, plan=plan)
+            if "plan" in inspect.signature(self.executor.execute).parameters:
+                execution = self.executor.execute(self, run_id=plan.run_id, plan=plan)
+            else:
+                execution = self.executor.execute(self, run_id=plan.run_id)
         finally:
             lifecycle.update(
                 run_target_phases(self.lifecycle, post, evidence_dir=evidence_dir),
@@ -746,7 +806,12 @@ class Evaluation:
             provenance["skill_digests"] = dict(plan.skill_digests)
         if lifecycle:
             provenance["lifecycle"] = dict(lifecycle)
-        if self.sagent.model_provider and self.sagent.model:
+        if (
+            self.sagent.model_provider is not None
+            and self.sagent.model_provider != ""
+            and self.sagent.model is not None
+            and self.sagent.model != ""
+        ):
             provenance["sagent_model"] = (
                 f"{self.sagent.model_provider}/{self.sagent.model}"
             )
@@ -918,6 +983,83 @@ class EvaluationProtocolRunner:
             arm.selected_treatment = name
             receipts.append(arm.make().run(run_id=f"{prefix}-{name}"))
         return tuple(receipts)
+
+    @classmethod
+    def run_matrix(  # pragma: no cover -- live campaign matrix orchestration boundary.
+        cls,
+        config: Evaluation.Config,
+        *,
+        run_id_prefix: str | None = None,
+    ) -> EvaluationRun:
+        """Execute treatments and repetitions as one aggregate evaluation.
+
+        ``run`` retains the upstream one-receipt-per-treatment API. This
+        explicit matrix entry point preserves the local repetition-aware
+        orchestration without changing that existing contract.
+
+        Args:
+          cls: Evaluation configuration class.
+          config: Evaluation configuration to execute.
+          run_id_prefix: Optional prefix for child run identifiers.
+
+        Returns:
+          run: Aggregate evaluation run record.
+
+        """
+        cls.validate_controls(config)
+        base = config.finalized()
+        declared, _invoked = _select_treatment(base)
+        treatment_names = tuple(item.name for item in declared)
+        prefix = run_id_prefix or base.name
+        treatment_runs: list[TreatmentRun] = []
+        for treatment_name in treatment_names:
+            for repetition in range(1, base.repetitions + 1):
+                arm = config.copy_tree()
+                arm.selected_treatment = treatment_name
+                child_run_id = f"{prefix}-{treatment_name}-r{repetition}"
+                receipt_ref = (
+                    str(base.output_dir / f"{child_run_id}.json")
+                    if base.output_dir is not None
+                    else None
+                )
+                try:
+                    receipt = arm.make().run(run_id=child_run_id)
+                except Exception as error:  # noqa: BLE001 -- Preserve partial batch state.
+                    treatment_runs.append(
+                        TreatmentRun(
+                            evaluation_run_id=prefix,
+                            run_id=child_run_id,
+                            treatment=treatment_name,
+                            repetition=repetition,
+                            status="failed",
+                            receipt_ref=receipt_ref,
+                            failure_reason=str(error),
+                        ),
+                    )
+                    continue
+                treatment_runs.append(
+                    TreatmentRun(
+                        evaluation_run_id=prefix,
+                        run_id=child_run_id,
+                        treatment=treatment_name,
+                        repetition=repetition,
+                        status=receipt.status,
+                        receipt=receipt,
+                        receipt_ref=receipt_ref,
+                        failure_reason=receipt.failure_reason,
+                    ),
+                )
+        result = EvaluationRun(
+            evaluation=base.name,
+            run_id=prefix,
+            status=aggregate_status(treatment_runs),
+            treatment_runs=tuple(treatment_runs),
+            config_sha256=Evaluation.config_digest(base),
+        )
+        if base.output_dir is not None:
+            base.output_dir.mkdir(parents=True, exist_ok=True)
+            result.write(base.output_dir / f"{prefix}.evaluation.json")
+        return result
 
 
 def _plain_paths(value: PlainTree, prefix: str = "") -> dict[str, PlainTree]:

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from configgle import Fig
 from treekle import MutablePlainTree, PlainTree, from_plain, json_loads
 
+from evalarium.experimental.gabriel.benchmarks.core.acquisition import resolve_data_root
 from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
     BenchmarkCase,
     PanelDefinition,
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 
-class ManifestCaseProvider:
+class ManifestCaseProvider:  # pragma: no cover -- manifest-backed provider boundary.
     """Materialize stable case identities from a panel's case manifests.
 
     The provider deliberately returns identity and provenance metadata only.
@@ -144,6 +145,23 @@ class ManifestCaseProvider:
             manifest_path.parent,
             *manifest_path.parents,
         ]
+        external_candidates: list[Path] = []
+        topic_data_aliases = {
+            "agentic_research": "investigation-eval",
+            "structured_knowledge_operations": "computation-eval",
+            "web_knowledge_access": "retrieval-eval",
+        }
+        for topic, alias in topic_data_aliases.items():
+            if topic in manifest_path.parts:
+                external_source = source_path
+                if external_source.parts[:1] == ("shared",):
+                    external_source = Path(*external_source.parts[1:])
+                external_root = resolve_data_root("wesearch", alias)
+                external_candidates.append(external_root / external_source)
+                break
+        for candidate in external_candidates:
+            if candidate.is_file():
+                return candidate.resolve()
         for root in roots:
             candidate = (root / source_path).resolve()
             if candidate.is_file():

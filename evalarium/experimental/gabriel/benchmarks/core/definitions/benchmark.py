@@ -12,25 +12,6 @@ from treekle import PlainTree, from_plain, to_plain
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class BenchmarkComponent:
-    """One fixed panel or protocol inside a possibly holistic benchmark."""
-
-    name: str
-    tasks: tuple[str, ...]
-    scorer: ScorerReference | None = None
-
-    def __post_init__(
-        self,
-    ) -> (
-        None
-    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
-        if not self.name.strip() or not self.tasks:
-            raise ValueError("benchmark components require a name and tasks")
-        if any(not task.strip() for task in self.tasks):
-            raise ValueError("benchmark task references must not be empty")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class SubstrateReference:
     """Identity of the domain or executable environment measured by a panel."""
 
@@ -398,11 +379,10 @@ class PanelDefinition:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkDefinition:
-    """A reusable fixed measurement suite, including holistic suites."""
+    """A resolved benchmark in the canonical Repo/Topic/Category/Panel model."""
 
     name: str
     objective: str
-    components: tuple[BenchmarkComponent, ...]
     # These identify the Rekursiv system and holistic measurement program that
     # own this definition.  They are optional only while old prototypes are
     # being migrated; new canonical manifests should provide both.
@@ -441,15 +421,6 @@ class BenchmarkDefinition:
             )
         if self.schema != "rekursiv.benchmark.v1":
             raise ValueError(f"unsupported benchmark schema: {self.schema}")
-        if not self.components:
-            raise ValueError(
-                "benchmark requires at least one component",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            )
-        names = [component.name for component in self.components]
-        if len(names) != len(set(names)):
-            raise ValueError(
-                "benchmark component names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            )
         if not self.aggregation.strip():
             raise ValueError(
                 "benchmark aggregation must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
@@ -522,6 +493,8 @@ class BenchmarkDefinition:
                     "benchmark references unknown provenance entries: "
                     + ", ".join(missing_refs),
                 )
+        if not self.panels:
+            raise ValueError("benchmark requires at least one panel")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -546,7 +519,6 @@ class ScorerReference:
 __all__ = [
     "BenchmarkCase",
     "BenchmarkCategory",
-    "BenchmarkComponent",
     "BenchmarkDefinition",
     "BenchmarkSplit",
     "CaseManifest",

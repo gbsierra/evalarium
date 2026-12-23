@@ -12,19 +12,22 @@ from treekle import PlainTree, from_plain, json_loads, to_plain
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.config.campaign import (
-    Campaign,
+from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.campaigns.core.definition.workload import (
+    CampaignWorkload,
+)
+from evalarium.experimental.gabriel.campaigns.core.definition.prompts import (
     PromptBlock,
     PromptProfile,
 )
-from evalarium.experimental.gabriel.campaigns.core.config.runtime import (
+from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import (
     KnowOpRuntime,
     NativeRuntimeTarget,
     RuntimeBinding,
     SagentSettings,
     TrackinizerTarget,
 )
-from evalarium.experimental.gabriel.campaigns.core.runtime.results import (
+from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
     ExecutionResult,
 )
 from evalarium.experimental.gabriel.evals.core.config import (
@@ -306,8 +309,7 @@ def _campaign(tmp_path: Path) -> Campaign.Config:
     config = Campaign.Config()
     config.name = "camp"
     config.description = "d"
-    config.substrate_owner = "o"
-    config.substrate_factory = "m:f"
+    config.workload = CampaignWorkload.Config(owner="o", factory="m:f")
     config.prompt = _write(tmp_path / "campaign.md", "C")
     config.skills = (_write(tmp_path / "c-skill.md", "cs"), tmp_path / "absent.md")
     return config

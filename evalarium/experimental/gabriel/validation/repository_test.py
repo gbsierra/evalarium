@@ -100,7 +100,12 @@ def protocol():
 _hidden = protocol
 """
 
-_BENCHMARK = {"schema": "rekursiv.benchmark.v1", "name": "b", "objective": "o"}
+_BENCHMARK = {
+    "schema": "rekursiv.benchmark.v1",
+    "name": "b",
+    "objective": "o",
+    "panels": [{"name": "p", "objective": "o"}],
+}
 
 
 def _write(path: Path, text: str) -> None:
@@ -145,18 +150,18 @@ def test_factories_are_built_and_reported(package: tuple[str, Path]) -> None:
     _module(root, campaign, _FACTORIES)
     _module(root, "campaigns/instances/b/campaign.py", "raise ImportError('nope')")
     _module(root, "evals/e/experiments.py", _PROTOCOL.replace("{control}", "c"))
-    _module(root, "experimental/evals/v/experiments.py", _GOOD)
+    _module(root, "experimental/gabriel/evals/v/experiments.py", _GOOD)
     _module(
         root,
-        "experimental/evals/_in_progress/w/experiments.py",
+        "experimental/gabriel/evals/_in_progress/w/experiments.py",
         "from evalarium.experimental.gabriel.evals.core import Evaluation\n\n\n"
         "def protocol():\n    return Evaluation.Config()\n",
     )
-    _module(root, "experimental/campaigns/x/campaign.py", _GOOD)
+    _module(root, "experimental/gabriel/campaigns/x/campaign.py", _GOOD)
     _module(root, "benchmarks/x/configs.py", _GOOD)
     _module(root, "benchmarks/core/configs.py", "raise ImportError('core')")
     _module(root, "benchmarks/_archive/y/configs.py", "raise ImportError('old')")
-    _module(root, "experimental/benchmarks/z/configs.py", _GOOD)
+    _module(root, "experimental/gabriel/benchmarks/z/configs.py", _GOOD)
 
     results = validate_configgle_factories(name)
 
@@ -177,35 +182,35 @@ def test_factories_are_built_and_reported(package: tuple[str, Path]) -> None:
             "nope",
             "campaigns/instances/b/campaign.py",
         ),
-        "experimental.campaigns.x.campaign.good": (
+        "experimental.gabriel.campaigns.x.campaign.good": (
             "campaign_config",
             "active",
-            "experimental/campaigns/x/campaign.py",
+            "experimental/gabriel/campaigns/x/campaign.py",
         ),
         "evals.e.experiments.protocol": (
             "eval_config",
             "active",
             "evals/e/experiments.py",
         ),
-        "experimental.evals.v.experiments.good": (
+        "experimental.gabriel.evals.v.experiments.good": (
             "eval_config",
             "active",
-            "experimental/evals/v/experiments.py",
+            "experimental/gabriel/evals/v/experiments.py",
         ),
-        "experimental.evals._in_progress.w.experiments.protocol": (
+        "experimental.gabriel.evals._in_progress.w.experiments.protocol": (
             "eval_config_wip",
             "eval name and objective must not be empty",
-            "experimental/evals/_in_progress/w/experiments.py",
+            "experimental/gabriel/evals/_in_progress/w/experiments.py",
         ),
         "benchmarks.x.configs.good": (
             "benchmark_config",
             "active",
             "benchmarks/x/configs.py",
         ),
-        "experimental.benchmarks.z.configs.good": (
+        "experimental.gabriel.benchmarks.z.configs.good": (
             "benchmark_config",
             "active",
-            "experimental/benchmarks/z/configs.py",
+            "experimental/gabriel/benchmarks/z/configs.py",
         ),
     }
     assert {item.valid for item in results if item.status == "active"} == {True}
@@ -258,11 +263,11 @@ def test_benchmark_manifests_are_loaded(package: tuple[str, Path]) -> None:
     _write(root / "benchmarks/other/facts.json", json.dumps({"files": {}}))
     _write(root / "benchmarks/_archive/old/facts.json", "{}")
     _write(
-        root / "experimental/benchmarks/_archive/facts.json",
+        root / "experimental/gabriel/benchmarks/_archive/facts.json",
         json.dumps({"benchmark": _BENCHMARK}),
     )
     _write(
-        root / "experimental/benchmarks/e/facts.json",
+        root / "experimental/gabriel/benchmarks/e/facts.json",
         json.dumps({"benchmark": {**_BENCHMARK, "name": "e"}}),
     )
 
@@ -280,7 +285,7 @@ def test_benchmark_manifests_are_loaded(package: tuple[str, Path]) -> None:
     ] == [
         ("benchmark", "bad", "benchmarks/bad/facts.json", "invalid", False),
         ("benchmark", "b", "benchmarks/ok/facts.json", "active", True),
-        ("benchmark", "e", "experimental/benchmarks/e/facts.json", "active", True),
+        ("benchmark", "e", "experimental/gabriel/benchmarks/e/facts.json", "active", True),
     ]
     assert results[0].error
 

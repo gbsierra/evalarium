@@ -13,6 +13,30 @@ contracts.
 Large datasets, indexes, traces, and run outputs remain outside Git. Core only
 declares and verifies them; it never downloads data implicitly.
 
+## Canonical benchmark model
+
+The only user-facing benchmark hierarchy is:
+
+```text
+Repo
+└── Topic
+    └── Category
+        └── Panel
+            └── Case
+```
+
+These names have one responsibility each:
+
+- `Repo` identifies the Rekursiv system being measured.
+- `Topic` identifies the capability or research question.
+- `Category` groups panels that measure related capabilities.
+- `Panel` identifies one concrete measurement surface.
+- `Case` identifies one stable unit evaluated by a panel.
+
+There is no flat component/task model in the canonical benchmark API. A
+manifest must describe panels and cases through this hierarchy; a flat task
+list is not silently converted into a benchmark.
+
 ## Benchmark definition boundaries
 
 At the package level, the canonical ownership path is:
@@ -36,15 +60,21 @@ configuration system.
 Benchmark packages use the following ownership hierarchy:
 
 ```text
-Benchmark
-└── Category
-    └── Panel
-        ├── substrate references
-        ├── case and split manifests
-        ├── panel recipe
-        ├── runner/evaluator references
-        └── provenance references
+Repo
+└── Topic
+    └── Category
+        └── Panel
+            ├── substrate references
+            ├── case and split manifests
+            ├── panel recipe
+            ├── runner/evaluator references
+            └── provenance references
 ```
+
+`RepoSpec.Config`, `TopicSpec.Config`, `CategorySpec.Config`, and
+`PanelSpec.Config` construct this hierarchy with Configgle. Factual manifests
+resolve into the corresponding `BenchmarkDefinition`, `BenchmarkCategory`,
+`PanelDefinition`, and `BenchmarkCase` objects.
 
 `PanelDefinition` describes a measurement surface; it does not own or
 reimplement the native runner. `SubstrateReference` identifies the source

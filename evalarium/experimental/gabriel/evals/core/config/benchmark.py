@@ -29,7 +29,7 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.runner import (
     BenchmarkRun,
     run_benchmark,
 )
-from evalarium.experimental.gabriel.campaigns.core.runtime.results import (
+from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
     ExecutionResult,
 )
 

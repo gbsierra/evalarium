@@ -11,7 +11,6 @@ from evalarium.experimental.gabriel.benchmarks.core.acquisition import (
 from evalarium.experimental.gabriel.benchmarks.core.definitions import (
     BenchmarkCase,
     BenchmarkCategory,
-    BenchmarkComponent,
     BenchmarkDefinition,
     BenchmarkSplit,
     CaseManifest,
@@ -58,7 +57,6 @@ __all__ = [
     "BenchmarkCase",
     "BenchmarkCaseProvider",
     "BenchmarkCategory",
-    "BenchmarkComponent",
     "BenchmarkDefinition",
     "BenchmarkEvaluator",
     "BenchmarkExecutionResult",

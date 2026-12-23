@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Protocol
 import hashlib
 import json
 
-from evalarium.experimental.gabriel.benchmarks.core.acquisition.cache import sha256
+from evalarium.experimental.gabriel.lib.files import sha256
 
 
 if TYPE_CHECKING:

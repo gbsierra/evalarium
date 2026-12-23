@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.config.campaign import (
+from evalarium.experimental.gabriel.campaigns.core.definition.prompts import (
     PromptBlock,
     PromptProfile,
 )
-from evalarium.experimental.gabriel.campaigns.core.config.runtime import SagentSettings
+from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import SagentSettings
 from evalarium.experimental.gabriel.evals.core.config.treatments import (
     IntegrationBinding,
     TreatmentFactor,

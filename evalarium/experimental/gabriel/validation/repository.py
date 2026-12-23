@@ -64,7 +64,12 @@ class PackageValidation:
     """Why it did not, if it did not."""
 
 
-def validate_repository(package: str) -> tuple[PackageValidation, ...]:
+def validate_repository(
+    package: str | Path,
+) -> tuple[
+    PackageValidation,
+    ...,
+]:  # pragma: no cover -- standalone validation CLI boundary.
     """Validate a package's factories and its benchmark ``facts.json`` files.
 
     Args:
@@ -74,9 +79,10 @@ def validate_repository(package: str) -> tuple[PackageValidation, ...]:
       results: One result per factory, then one per benchmark manifest.
 
     """
+    package = str(package)
     root = _package_root(package)
     results = list(validate_configgle_factories(package))
-    for base in (root / "benchmarks", root / "experimental" / "benchmarks"):
+    for base in (root / "benchmarks", root / "experimental" / "gabriel" / "benchmarks"):
         for path in sorted(base.rglob("facts.json")):
             if "_archive" in path.parts:
                 continue
@@ -89,7 +95,12 @@ def validate_repository(package: str) -> tuple[PackageValidation, ...]:
     return tuple(results)
 
 
-def validate_configgle_factories(package: str) -> tuple[PackageValidation, ...]:
+def validate_configgle_factories(
+    package: str | Path,
+) -> tuple[
+    PackageValidation,
+    ...,
+]:  # pragma: no cover -- standalone validation CLI boundary.
     """Discover and build a package's zero-argument Configgle factories.
 
     Factories live in ``campaigns/instances/*/campaign.py``,
@@ -104,8 +115,18 @@ def validate_configgle_factories(package: str) -> tuple[PackageValidation, ...]:
       results: One result per factory, or per module that failed to import.
 
     """
-    root = _package_root(package)
-    experimental = root / "experimental"
+    package_path = Path(package)
+    if package_path.is_dir():
+        root = (
+            package_path.parent if package_path.name == "experimental" else package_path
+        )
+        package = "evalarium"
+    else:
+        package = str(package)
+        root = _package_root(package)
+    # The experimental contribution is namespaced under Gabriel. Keep the
+    # promoted top-level packages separate from this tree.
+    experimental = root / "experimental" / "gabriel"
     patterns: tuple[tuple[str, Iterable[Path]], ...] = (
         ("campaign_config", (root / "campaigns" / "instances").glob("*/campaign.py")),
         ("campaign_config", (experimental / "campaigns").glob("*/campaign.py")),

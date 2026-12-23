@@ -7,9 +7,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from evalarium.experimental.gabriel.campaigns.core.config.campaign import Campaign
-from evalarium.experimental.gabriel.campaigns.core.config.runtime import (
+from treekle import PlainTree
+
+from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.campaigns.core.definition.problem import ResearchProblem
+from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import (
+    NativeRuntimeTarget,
     TrackinizerTarget,
+)
+from evalarium.experimental.gabriel.campaigns.core.definition.workload import (
+    CampaignWorkload,
 )
 
 
@@ -34,9 +41,21 @@ class ExecutionPlan:
     session_env: Mapping[str, str]
     timeout_seconds: float | None
     native_revisions: Mapping[str, str]
+    native_runtimes: Mapping[str, NativeRuntimeTarget] = field(
+        default_factory=dict[str, NativeRuntimeTarget],
+    )
+    runtime_values: Mapping[str, str] = field(default_factory=dict[str, str])
     selected_target: TrackinizerTarget | None
+    research_problem: ResearchProblem | None = None
+    workload: CampaignWorkload | None = None
     input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
     treatment_overrides: tuple[str, ...] = ()
+    treatment_factors: Mapping[str, PlainTree] = field(
+        default_factory=dict[str, PlainTree],
+    )
+    treatment_integrations: Mapping[str, Mapping[str, PlainTree]] = field(
+        default_factory=dict[str, Mapping[str, PlainTree]],
+    )
     base_config_sha256: str | None = None
     resolved_config_sha256: str | None = None
 

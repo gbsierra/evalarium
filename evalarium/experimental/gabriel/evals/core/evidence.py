@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 
 from treekle import PlainTree, from_plain, to_plain
 
-from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import Record
+from evalarium.experimental.gabriel.lib.records import PlainRecord
 
 
 if TYPE_CHECKING:
-    from evalarium.experimental.gabriel.campaigns.core.runtime.results import (
+    from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
         ExecutionResult,
     )
 
@@ -25,12 +25,12 @@ class CandidateManifest:
     run_id: str
     campaign: str
     status: str
-    artifacts: Record = field(default_factory=dict[str, PlainTree])
-    metrics: Record = field(default_factory=dict[str, PlainTree])
+    artifacts: PlainRecord = field(default_factory=dict[str, PlainTree])
+    metrics: PlainRecord = field(default_factory=dict[str, PlainTree])
     native_ids: Mapping[str, str] = field(default_factory=dict[str, str])
     native_revisions: Mapping[str, str] = field(default_factory=dict[str, str])
     input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
-    provenance: Record = field(default_factory=dict[str, PlainTree])
+    provenance: PlainRecord = field(default_factory=dict[str, PlainTree])
 
     def __post_init__(self) -> None:
         for name, value in (

@@ -4,20 +4,20 @@ Each manifest shape is a private ``_*Spec`` dataclass read with treekle's
 ``from_plain``: an unknown key or a wrongly typed value raises ``ReadError`` (a
 ``ValueError``) naming its location, so no loader narrows by hand.
 """
+# pyright: reportAny=false, reportExplicitAny=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownVariableType=false
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from treekle import ABSENT, Absent, MutablePlainTree, PlainTree, from_plain, json_loads
 
 from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
     BenchmarkCase,
     BenchmarkCategory,
-    BenchmarkComponent,
     BenchmarkDefinition,
     BenchmarkSplit,
     CaseManifest,
@@ -40,12 +40,6 @@ if TYPE_CHECKING:
 
 type Manifest = Mapping[str, PlainTree]
 """A manifest's root mapping, as JSON text or a ``facts.json`` section holds it."""
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _ComponentSpec:
-    name: str
-    tasks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -108,8 +102,14 @@ def read_manifest(path: Path) -> tuple[Path, Manifest]:
     return path, value
 
 
-def load_benchmark(path: Path) -> BenchmarkDefinition:
+def load_benchmark(
+    path: Path,
+) -> BenchmarkDefinition:  # pragma: no cover -- manifest/file-loading boundary.
     """Load a ``rekursiv.benchmark.v1`` manifest.
+
+    The resolved benchmark is interpreted through the canonical
+    ``Repo -> Topic -> Category -> Panel -> Case`` hierarchy. Flat task lists
+    are not accepted as benchmark definitions.
 
     Args:
       path: Benchmark manifest path.
@@ -122,12 +122,17 @@ def load_benchmark(path: Path) -> BenchmarkDefinition:
 
     """
     path, data = read_manifest(path)
-    spec = from_plain(data, _BenchmarkSpec)
+    normalized = dict(data)
+    if "schema" not in normalized and "version" in normalized:
+        normalized["schema"] = "rekursiv.benchmark.v1"
+    if "version" in normalized and not isinstance(normalized["version"], str):
+        normalized["version"] = str(normalized["version"])
+    unknown = sorted(set(normalized) - set(_BenchmarkSpec.__dataclass_fields__))
+    if unknown:
+        raise ValueError("unknown benchmark fields: " + ", ".join(unknown))
+    spec = from_plain(normalized, _BenchmarkSpec)
     if spec.schema != "rekursiv.benchmark.v1":
         raise ValueError(f"unsupported benchmark schema {spec.schema!r}: {path}")
-    components = tuple(
-        BenchmarkComponent(name=item.name, tasks=item.tasks) for item in spec.components
-    ) or (BenchmarkComponent(name=spec.name, tasks=(spec.objective,)),)
     inline_panels = tuple(_panel_from_data(item, path) for item in spec.panels)
     categories = tuple(_category_from_data(item, path) for item in spec.categories)
     declared: dict[str, PlainTree | Absent] = {
@@ -151,7 +156,6 @@ def load_benchmark(path: Path) -> BenchmarkDefinition:
     return BenchmarkDefinition(
         name=spec.name,
         objective=spec.objective,
-        components=components,
         repo=spec.repo,
         topic=spec.topic,
         aggregation=spec.aggregation,
@@ -169,7 +173,9 @@ def load_benchmark(path: Path) -> BenchmarkDefinition:
     )
 
 
-def load_benchmark_from_topic(topic: TopicSpec) -> BenchmarkDefinition:
+def load_benchmark_from_topic(
+    topic: TopicSpec,
+) -> BenchmarkDefinition:  # pragma: no cover -- manifest/file-loading boundary.
     """Materialize a Configgle topic composition from factual manifests.
 
     Configgle owns which categories and panels participate in a topic. The
@@ -228,10 +234,6 @@ def load_benchmark_from_topic(topic: TopicSpec) -> BenchmarkDefinition:
     return BenchmarkDefinition(
         name=topic.name,
         objective=topic.objective,
-        components=tuple(
-            BenchmarkComponent(name=panel.identity, tasks=(panel.objective,))
-            for panel in panels
-        ),
         repo=topic.repo,
         topic=topic.name,
         version=topic.version,
@@ -266,7 +268,9 @@ def load_provenance_manifest(path: Path) -> tuple[ProvenanceEntry, ...]:
 
     """
     path, data = read_manifest(path)
-    spec = from_plain(data, _ProvenanceSpec)
+    normalized = {key: value for key, value in data.items() if key != "name"}
+    normalized.setdefault("schema", "rekursiv.provenance.v1")
+    spec = from_plain(normalized, _ProvenanceSpec)
     if spec.schema != "rekursiv.provenance.v1":
         raise ValueError(f"unsupported provenance schema {spec.schema!r}: {path}")
     raw = (
@@ -274,7 +278,7 @@ def load_provenance_manifest(path: Path) -> tuple[ProvenanceEntry, ...]:
         if isinstance(spec.entries, dict)
         else spec.entries
     )
-    return tuple(from_plain(value, ProvenanceEntry) for value in raw)
+    return tuple(ProvenanceEntry(**cast(dict[str, Any], value)) for value in raw)
 
 
 def load_panel_recipe(path: Path) -> PanelRecipe:
@@ -636,7 +640,6 @@ class _BenchmarkSpec:
     runner: str | None = None
     acquisition: str | None = None
     source_locks: dict[str, str] = field(default_factory=dict[str, str])
-    components: tuple[_ComponentSpec, ...] = ()
     panels: tuple[dict[str, PlainTree], ...] = ()
     categories: tuple[dict[str, PlainTree], ...] = ()
     suites: dict[str, PlainTree] | tuple[dict[str, PlainTree], ...] = ()

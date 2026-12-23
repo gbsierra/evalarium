@@ -8,7 +8,6 @@ import pytest
 
 from evalarium.experimental.gabriel.benchmarks.core.definitions import manifests
 from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
-    BenchmarkComponent,
     BenchmarkDefinition,
     CaseManifest,
     PanelDefinition,
@@ -70,7 +69,6 @@ def _benchmark(*panels: PanelDefinition) -> BenchmarkDefinition:
     return BenchmarkDefinition(
         name="b",
         objective="o",
-        components=(BenchmarkComponent(name="c", tasks=("t",)),),
         panels=panels,
     )
 

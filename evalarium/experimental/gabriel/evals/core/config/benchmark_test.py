@@ -16,7 +16,6 @@ from evalarium.experimental.gabriel.benchmarks.core.config.configs import (
 )
 from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
     BenchmarkCase,
-    BenchmarkComponent,
     BenchmarkDefinition,
     PanelDefinition,
 )
@@ -24,7 +23,7 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     BenchmarkExecutionResult,
     CaseEvaluationResult,
 )
-from evalarium.experimental.gabriel.campaigns.core.config.runtime import RuntimeBinding
+from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import RuntimeBinding
 from evalarium.experimental.gabriel.evals.core.config.benchmark import (
     BenchmarkRunExecutor,
 )
@@ -150,7 +149,6 @@ def _definition() -> BenchmarkDefinition:
     return BenchmarkDefinition(
         name="direct",
         objective="o",
-        components=(BenchmarkComponent(name="c", tasks=("t",)),),
         panels=(
             PanelDefinition(
                 name="panel",

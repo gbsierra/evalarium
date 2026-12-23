@@ -9,7 +9,6 @@ import pytest
 from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
     BenchmarkCase,
     BenchmarkCategory,
-    BenchmarkComponent,
     BenchmarkDefinition,
     BenchmarkSplit,
     CaseManifest,
@@ -28,7 +27,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-_C = BenchmarkComponent(name="c", tasks=("t",))
 _SOURCE = CaseSource(path="x.jsonl", id_field="id", split="dev", expected_count=2)
 
 
@@ -37,9 +35,6 @@ def _entry(entry_id: str, *, parents: tuple[str, ...] = ()) -> ProvenanceEntry:
 
 
 _INVALID: list[tuple[Callable[[], object], str]] = [
-    (lambda: BenchmarkComponent(name=" ", tasks=("t",)), "require a name and tasks"),
-    (lambda: BenchmarkComponent(name="c", tasks=()), "require a name and tasks"),
-    (lambda: BenchmarkComponent(name="c", tasks=(" ",)), "task references must not"),
     (lambda: SubstrateReference(owner="o", name=" "), "owner, name, and kind"),
     (lambda: SubstrateReference(owner=" ", name="n"), "owner, name, and kind"),
     (
@@ -256,18 +251,17 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "selection keys must not",
     ),
     (
-        lambda: BenchmarkDefinition(name=" ", objective="o", components=(_C,)),
+        lambda: BenchmarkDefinition(name=" ", objective="o"),
         "benchmark name and objective",
     ),
     (
-        lambda: BenchmarkDefinition(name="b", objective=" ", components=(_C,)),
+        lambda: BenchmarkDefinition(name="b", objective=" "),
         "benchmark name and objective",
     ),
     (
         lambda: BenchmarkDefinition(
             name="b",
             objective="o",
-            components=(_C,),
             repo="r",
         ),
         "declared together",
@@ -276,7 +270,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: BenchmarkDefinition(
             name="b",
             objective="o",
-            components=(_C,),
             repo=" ",
             topic="t",
         ),
@@ -286,7 +279,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: BenchmarkDefinition(
             name="b",
             objective="o",
-            components=(_C,),
             repo="r",
             topic=" ",
         ),
@@ -296,24 +288,14 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: BenchmarkDefinition(
             name="b",
             objective="o",
-            components=(_C,),
             schema="v2",
         ),
         "unsupported benchmark schema: v2",
     ),
     (
-        lambda: BenchmarkDefinition(name="b", objective="o", components=()),
-        "at least one component",
-    ),
-    (
-        lambda: BenchmarkDefinition(name="b", objective="o", components=(_C, _C)),
-        "component names must be unique",
-    ),
-    (
         lambda: BenchmarkDefinition(
             name="b",
             objective="o",
-            components=(_C,),
             aggregation=" ",
         ),
         "aggregation must not",
@@ -322,7 +304,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: BenchmarkDefinition(
             name="b",
             objective="o",
-            components=(_C,),
             panels=(
                 PanelDefinition(name="p", objective="o"),
                 PanelDefinition(name="p", objective="o"),
@@ -334,7 +315,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: BenchmarkDefinition(
             name="b",
             objective="o",
-            components=(_C,),
             suites=(SuiteDefinition(name="s"), SuiteDefinition(name="s")),
         ),
         "benchmark suite names must be unique",
@@ -343,7 +323,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: BenchmarkDefinition(
             name="b",
             objective="o",
-            components=(_C,),
             categories=(
                 BenchmarkCategory(name="c", objective="o"),
                 BenchmarkCategory(name="c", objective="o"),
@@ -355,7 +334,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: BenchmarkDefinition(
             name="b",
             objective="o",
-            components=(_C,),
             provenance=(_entry("x"), _entry("x")),
         ),
         "provenance ids must be unique",
@@ -379,7 +357,6 @@ def _citing(panel: PanelDefinition, *, category_refs: tuple[str, ...] = ()) -> N
     _ = BenchmarkDefinition(
         name="b",
         objective="o",
-        components=(_C,),
         panels=(panel,),
         categories=(
             BenchmarkCategory(name="c", objective="o", provenance_refs=category_refs),
@@ -438,7 +415,6 @@ def test_a_benchmark_whose_references_all_resolve_builds() -> None:
     benchmark = BenchmarkDefinition(
         name="b",
         objective="o",
-        components=(_C,),
         repo="r",
         topic="t",
         panels=(panel, PanelDefinition(name="q", objective="o")),
@@ -446,7 +422,11 @@ def test_a_benchmark_whose_references_all_resolve_builds() -> None:
     )
 
     assert [p.identity for p in benchmark.panels] == ["c/p", "q"]
-    assert BenchmarkDefinition(name="b", objective="o", components=(_C,)).repo is None
+    assert BenchmarkDefinition(
+        name="b",
+        objective="o",
+        panels=(PanelDefinition(name="p", objective="o"),),
+    ).repo is None
 
 
 def test_case_manifest_counts_expected_cases_by_split() -> None:

@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 from treekle import PlainTree, json_loads
 
 from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
-    BenchmarkComponent,
     BenchmarkDefinition,
     PanelDefinition,
 )
@@ -27,7 +26,6 @@ if TYPE_CHECKING:
 _DEFINITION = BenchmarkDefinition(
     name="bench",
     objective="o",
-    components=(BenchmarkComponent(name="c", tasks=("t",)),),
     panels=(PanelDefinition(name="p", objective="o", provenance_refs=("r",)),),
 )
 

@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping, MutableSequence
+from collections.abc import Callable, MutableMapping, MutableSequence
 from dataclasses import field
 from pathlib import Path
 
 from configgle import Fig, Makeable
 from treekle import PlainTree
 
-from evalarium.experimental.gabriel.campaigns.core.config.campaign import PromptProfile
-from evalarium.experimental.gabriel.campaigns.core.config.runtime import SagentSettings
+from evalarium.experimental.gabriel.campaigns.core.definition.prompts import PromptProfile
+from evalarium.experimental.gabriel.campaigns.core.definition.problem import ResearchProblem
+from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import SagentSettings
+from evalarium.experimental.gabriel.campaigns.core.definition.workload import (
+    CampaignWorkload,
+)
 from evalarium.experimental.gabriel.evals.core.config.plan import (
     PreflightCheck,
     SessionEnvBuilder,
@@ -23,6 +27,9 @@ class IntegrationBinding:
     class Config(Fig["IntegrationBinding"]):
         name: str = ""
         """Integration identifier (e.g. ``trackinizer.systemone``)."""
+
+        factory: Callable[[], object] | None = None
+        """Optional native integration factory owned by the eval package."""
 
         settings: MutableMapping[str, PlainTree] = field(
             default_factory=dict[str, PlainTree],
@@ -44,6 +51,7 @@ class IntegrationBinding:
                 "integration name must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         self.name = config.name
+        self.factory = config.factory
         self.settings = dict(config.settings)
         self.secret_names = config.secret_names
         self.session_env_builder = config.session_env_builder
@@ -91,6 +99,12 @@ class TreatmentSpec:
         prompt_profile: Makeable[PromptProfile] | None = None
         """Optional treatment-specific Configgle PromptProfile."""
 
+        research_problem: Makeable[ResearchProblem] | None = None
+        """Optional treatment-specific research objective contract."""
+
+        workload: Makeable[CampaignWorkload] | None = None
+        """Optional treatment-specific native workload binding."""
+
         changes: MutableMapping[str, PlainTree] = field(
             default_factory=dict[str, PlainTree],
         )
@@ -123,6 +137,12 @@ class TreatmentSpec:
         self.prompt_profile = (
             config.prompt_profile.make() if config.prompt_profile is not None else None
         )
+        self.research_problem = (
+            config.research_problem.make()
+            if config.research_problem is not None
+            else None
+        )
+        self.workload = config.workload.make() if config.workload is not None else None
         self.changes = dict(config.changes)
         self.overrides = config.overrides
         self.factors = tuple(item.make() for item in config.factors)

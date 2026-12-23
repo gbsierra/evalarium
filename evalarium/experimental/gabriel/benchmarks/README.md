@@ -25,8 +25,8 @@ benchmarks/
   + SHA-256 lock files.
 - **Treatment comparisons** belong in `evals/`, not in this directory.
 
-Concrete benchmarks live under `evalarium/experimental/benchmarks/` until they
-are promoted to the root.
+Concrete benchmarks live beside `core/` in this experimental contribution tree. They
+can later be promoted to a stable package after their interfaces have settled.
 
 Each topic's `README.md` should include an **At a glance** table summarizing
 its panels, split counts (`development`, `validation`, `holdout`), and rough
