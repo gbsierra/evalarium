@@ -1,41 +1,25 @@
-"""Configgle-native executor wrappers over the real PriML, KnowOp, and Trackinizer adapters.
+"""Configgle-native executor wrappers over KnowOp and Trackinizer adapters.
 
 These classes contain zero reimplemented native logic: they translate a
 prepared ``ExecutionPlan`` (built once by ``Evaluation``) directly into the
-existing native adapter calls (``campaigns.core.execution.adapters.{priml,knowop,trackinizer}``,
-``campaigns.core.execution.runtime.execution``, and ``campaigns.core.execution.runtime.preflight``).
+existing native adapter calls (``campaigns.core.execution.adapters.{knowop,trackinizer}``
+and ``campaigns.core.execution.runtime.preflight``).
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict
-
-import json
-import sys
+from typing import TYPE_CHECKING
 
 from configgle import Fig
-from treekle import PlainTree, json_loads
 
-from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop import (
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.session import (
     KnowOpHostConnection,
     KnowOpRunSpec,
     run_knowop,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.adapters.priml import (
-    NativeExperimentRef,
-    NativeRunArtifacts,
-    validate_native_factory,
-)
-from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer import (
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.lifecycle import (
     TrackinizerLifecycleAdapter,
-)
-from evalarium.experimental.gabriel.campaigns.core.evidence.references import (
-    FactoryReference,
-)
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.execution import (
-    NativeRunOptions,
-    run_native,
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
     require_capabilities,
@@ -51,11 +35,15 @@ from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results imp
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
-    from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import (
-        TrackinizerTarget,
+    from treekle import PlainTree
+
+    from evalarium.experimental.gabriel.campaigns.core.definition.campaign import (
+        Campaign,
     )
     from evalarium.experimental.gabriel.evals.core import Evaluation, ExecutionPlan
+    from evalarium.experimental.gabriel.shared.runtime import (
+        TrackinizerTarget,
+    )
 
 
 def build_trackinizer_lifecycle(
@@ -67,101 +55,6 @@ def build_trackinizer_lifecycle(
         initial_export=target.config.initial_export,
         final_export=target.config.final_export,
     )
-
-
-class PriMLNativeExecutor:
-    """Execute an Evaluation's PriML substrate factory via PriML's CLI."""
-
-    class Config(Fig["PriMLNativeExecutor"]):
-        python: Path | None = None
-        """Python interpreter running PriML (None = current sys.executable)."""
-
-        priml_source: Path | None = None
-        """Optional local PriML source checkout."""
-
-        overrides: tuple[str, ...] = ()
-        """Native PriML Configgle overrides forwarded as --override KEY=VALUE."""
-
-        timeout_seconds: float | None = None
-        """Optional per-run timeout bounded by eval_run.budget (default 300s)."""
-
-    def __init__(self, config: Config) -> None:
-        self.config = config
-        self.python = config.python or Path(sys.executable)
-        self.priml_source = config.priml_source
-        self.overrides = config.overrides
-        self.timeout_seconds = config.timeout_seconds
-
-    def execute(
-        self,
-        eval_run: Evaluation,
-        *,
-        run_id: str,
-        plan: ExecutionPlan | None = None,
-    ) -> ExecutionResult:
-        """Run the campaign's PriML factory through PriML's launcher.
-
-        Args:
-          eval_run: The evaluation; its campaign names the factory.
-          run_id: The run.
-          plan: The prepared plan; prepared here when not given.
-
-        Returns:
-          result: The run's artifacts and metrics, or why it failed.
-
-        Raises:
-          ValueError: If the evaluation has no campaign.
-
-        """
-        if eval_run.campaign is None:
-            # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
-            raise ValueError("PriML execution requires an eval campaign")
-            # pragma: no mutate end
-        resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
-        output_dir = resolved_plan.output_dir
-        raw_source = self.priml_source or eval_run.runtime.values.get("priml_source")
-        priml_source = Path(raw_source) if raw_source is not None else None
-        workload = eval_run.workload or eval_run.campaign.workload
-        if workload is None:
-            raise ValueError("PriML execution requires a native workload")
-        experiment = NativeExperimentRef(
-            factory=FactoryReference(
-                owner=workload.owner,
-                name=workload.factory,
-            ),
-            overrides=self.overrides,
-        )
-        try:
-            validate_native_factory(self.python, experiment, source=priml_source)
-            timeout = eval_run.budget.bounded_duration(self.timeout_seconds)
-            if timeout is None:
-                timeout = 300.0
-            environment = {**resolved_plan.launcher_env, **eval_run.runtime.values}
-            artifacts = run_native(
-                NativeRunOptions(
-                    experiment=experiment,
-                    python=self.python,
-                    output_dir=output_dir,
-                    timeout_seconds=timeout,
-                    environment=environment,
-                    priml_source=priml_source,
-                ),
-            )
-        except Exception as error:  # noqa: BLE001 -- Any native failure becomes a failed result.
-            return ExecutionResult(
-                status="failed",
-                failure_reason=f"{type(error).__name__}: {error}",
-                artifacts={"log": str(output_dir / "priml.log")},
-                run_id=run_id,
-            )
-
-        return ExecutionResult(
-            status="complete",
-            artifacts=_artifacts_to_dict(artifacts),
-            metrics=_read_metrics(artifacts.metrics),
-            native_revisions=dict(resolved_plan.native_revisions),
-            run_id=run_id,
-        )
 
 
 class KnowOpNativeExecutor:
@@ -236,9 +129,9 @@ class KnowOpNativeExecutor:
         knowop_cfg = eval_run.runtime.knowop.config
         values = eval_run.runtime.values
         knowop_exec = self.knowop or Path(values.get("knowop", "knowop"))
-        profile = knowop_cfg.profile or values.get("knowop_profile") or ""
-        host = knowop_cfg.host or values.get("knowop_host") or ""
-        remote_cwd = knowop_cfg.remote_cwd or values.get("knowop_remote_cwd") or ""
+        profile = knowop_cfg.profile
+        host = knowop_cfg.host
+        remote_cwd = knowop_cfg.remote_cwd
         result_path = values.get("result_path") or ""
         check_connection = (
             knowop_cfg.connection_check
@@ -256,6 +149,7 @@ class KnowOpNativeExecutor:
         placement = {
             "knowop_host": host,
             "knowop_remote_cwd": remote_cwd,
+            "knowop_placement": knowop_cfg.placement or ("host" if host else "current"),
             "knowop_network_scope": knowop_cfg.network_scope,
             "knowop_filesystem_scope": knowop_cfg.filesystem_scope,
         }
@@ -354,7 +248,7 @@ class KnowOpNativeExecutor:
                     system_prompt=system_prompt,
                     initial_prompt=self.initial_prompt,
                     session_name=(
-                        f"{eval_run.campaign.name if eval_run.campaign is not None else eval_run.name}"
+                        f"{eval_run.primary_campaign.name if eval_run.primary_campaign is not None else eval_run.name}"
                         f"-{eval_run.treatment.name}-{run_id[:8]}"
                     ),
                     trax=Path(trax) if trax else None,
@@ -402,43 +296,7 @@ class KnowOpNativeExecutor:
         )
 
 
-__all__ = ["KnowOpNativeExecutor", "PriMLNativeExecutor", "build_trackinizer_lifecycle"]
-
-
-def _read_metrics(path: Path | None) -> dict[str, PlainTree]:
-    """Preserve a native metrics object without defining its schema here."""
-    if path is None:
-        return {}
-    try:
-        value = json_loads(path.read_bytes())
-    except (OSError, ValueError):
-        return {}
-    return dict(value) if isinstance(value, dict) else {"native": value}
-
-
-class _Input(TypedDict, total=False):
-    """One input of a campaign's input manifest."""
-
-    acquisition: str
-
-
-class _InputManifest(TypedDict, total=False):
-    """A campaign's input manifest: its inputs as a list or keyed by name."""
-
-    inputs: list[_Input] | dict[str, _Input]
-
-
-def _artifacts_to_dict(artifacts: NativeRunArtifacts) -> dict[str, str]:
-    """Convert NativeRunArtifacts paths into a JSON-safe string mapping."""
-    entries = {
-        "run_dir": artifacts.run_dir,
-        "log": artifacts.log,
-        "config": artifacts.config,
-        "metrics": artifacts.metrics,
-        "results": artifacts.results,
-        "checkpoints": artifacts.checkpoints,
-    }
-    return {name: str(path) for name, path in entries.items() if path is not None}
+__all__ = ["KnowOpNativeExecutor", "build_trackinizer_lifecycle"]
 
 
 def _time_limit(seconds: float | None) -> str:
@@ -455,20 +313,9 @@ def _declared_input_contract(campaign: Campaign | None) -> str:
     """Return the campaign's declarative input files for the remote coordinator."""
     if campaign is None:
         return ""
-    manifest = campaign.config.input_manifest
-    if manifest is None or not manifest.is_file():
+    paths = campaign.declared_input_paths()
+    if not paths:
         return ""
-    paths = [manifest]
-    inputs: list[_Input] | dict[str, _Input]
-    try:
-        inputs = json_loads(manifest.read_bytes(), _InputManifest).get("inputs", [])
-    except (OSError, ValueError):
-        inputs = []
-    for entry in inputs.values() if isinstance(inputs, dict) else inputs:
-        if "acquisition" in entry:
-            candidate = (manifest.parent / entry["acquisition"]).resolve()
-            if candidate.is_file():
-                paths.append(candidate)
     chunks: list[str] = []
     for path in dict.fromkeys(paths):
         try:
@@ -524,24 +371,11 @@ def _compose_knowop_system_prompt(
         if trax_invocation is not None
         else ""
     )
-    input_contract = _declared_input_contract(plan.campaign)
-    problem_context = eval_run.research_problem_context
-    problem_instructions = (
-        "Resolved research problem contract (authoritative; execution remains "
-        "owned by the appropriate native tool):\n"
-        + json.dumps(problem_context, sort_keys=True, indent=2, default=str)
-        + "\n"
-        if problem_context
-        else ""
-    )
-    workload_context = eval_run.workload_context
-    workload_instructions = (
-        "Resolved campaign workload (authoritative; Evalarium does not execute "
-        "this workload):\n"
-        + json.dumps(workload_context, sort_keys=True, indent=2, default=str)
-        + "\nThis selected workload supersedes any default workload named in the "
-        "reusable campaign prompt.\n"
-        if workload_context
+    input_contract = _declared_input_contract(plan.primary_campaign)
+    objective_instructions = (
+        "Resolved evaluation objective (authoritative):\n"
+        f"{eval_run.objective}\n"
+        if eval_run.objective
         else ""
     )
     base_prompt = plan.rendered_prompt
@@ -565,8 +399,7 @@ def _compose_knowop_system_prompt(
             f"- Campaign result JSON: {result_path or '<declare result_path>'}\n"
             f"{deadline_lines}"
             f"{target_instructions}"
-            f"{problem_instructions}"
-            f"{workload_instructions}"
+            f"{objective_instructions}"
             f"{session_env_section}"
             "When invoking native tools, use the authoritative values above; do "
             "not use saved defaults or another campaign.\n"

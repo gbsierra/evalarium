@@ -1,43 +1,40 @@
 """Domain-neutral evaluation composition and execution contracts."""
 
-from evalarium.experimental.gabriel.campaigns.core.definition import (
-    CampaignWorkload,
-    ResearchProblem,
-)
-from evalarium.experimental.gabriel.evals.core.config import (
-    BenchmarkRunExecutor,
-    CampaignBenchmarkPipelineExecutor,
-    CollectorProtocol,
-    EvalComponent,
-    Evaluation,
-    EvaluationProtocolRunner,
-    ExecutionPlan,
-    ExecutorProtocol,
+from evalarium.experimental.gabriel.evals.core.definition import (
     IntegrationBinding,
-    NoOpExecutor,
-    PassthroughCollector,
     TreatmentFactor,
     TreatmentSpec,
 )
-from evalarium.experimental.gabriel.evals.core.evidence import CandidateManifest
-from evalarium.experimental.gabriel.evals.core.reporting import (
-    EvaluationComparison,
-    build_comparison,
-)
-from evalarium.experimental.gabriel.evals.core.runs import (
+from evalarium.experimental.gabriel.evals.core.evidence import (
+    CandidateManifest,
     EvaluationRun,
     TreatmentRun,
     aggregate_status,
+)
+from evalarium.experimental.gabriel.evals.core.execution import (
+    BenchmarkRunExecutor,
+    ExecutionPlan,
+)
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
+    CampaignBenchmarkPipelineExecutor,
+    CollectorProtocol,
+    Evaluation,
+    EvaluationProtocolRunner,
+    ExecutorProtocol,
+    NoOpExecutor,
+    PassthroughCollector,
+)
+from evalarium.experimental.gabriel.evals.core.reporting import (
+    EvaluationComparison,
+    build_comparison,
 )
 
 
 __all__ = [
     "BenchmarkRunExecutor",
     "CampaignBenchmarkPipelineExecutor",
-    "CampaignWorkload",
     "CandidateManifest",
     "CollectorProtocol",
-    "EvalComponent",
     "Evaluation",
     "EvaluationComparison",
     "EvaluationProtocolRunner",
@@ -47,7 +44,6 @@ __all__ = [
     "IntegrationBinding",
     "NoOpExecutor",
     "PassthroughCollector",
-    "ResearchProblem",
     "TreatmentFactor",
     "TreatmentRun",
     "TreatmentSpec",

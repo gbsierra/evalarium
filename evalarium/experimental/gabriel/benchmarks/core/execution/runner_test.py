@@ -6,17 +6,17 @@ from typing import cast
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
-    BenchmarkCase,
-    BenchmarkDefinition,
-    PanelDefinition,
-)
 from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     BenchmarkExecutionResult,
     CaseEvaluationResult,
 )
 from evalarium.experimental.gabriel.benchmarks.core.execution.runner import (
     run_benchmark,
+)
+from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+    BenchmarkCase,
+    BenchmarkDefinition,
+    PanelDefinition,
 )
 
 
@@ -214,11 +214,13 @@ def test_a_panel_needs_both_case_adapters(missing: str) -> None:
         evaluators={} if missing == "evaluator" else {"panel": CaseEvaluator()},
     )
 
-    assert (
-        _reasons(run.results)
-        == ["panel executor and evaluator must both be registered"] * 2
-    )
+    assert _reasons(run.results) == [f"panel {missing} not registered"] * 2
+    assert {result.status for result in run.results} == {"unavailable"}
     assert {result.validity for result in run.results} == {"invalid"}
+    assert all(
+        result.provenance["availability"] == "unconfigured"
+        for result in run.results
+    )
     assert not run.report.complete
 
 

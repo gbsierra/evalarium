@@ -9,20 +9,22 @@ from treekle import PlainTree, json_loads
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import (
-    KnowOpRuntime,
-    RuntimeBinding,
+from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+    Benchmark,
 )
 from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.launch import (
     main,
     run_factory,
 )
-from evalarium.experimental.gabriel.evals.core.config.evaluation import (
-    EvalComponent,
-    Evaluation,
+from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.definition.treatments import (
+    TreatmentSpec,
 )
-from evalarium.experimental.gabriel.evals.core.config.treatments import TreatmentSpec
+from evalarium.experimental.gabriel.shared.runtime import (
+    KnowOpRuntime,
+    RuntimeBinding,
+)
 
 
 if TYPE_CHECKING:
@@ -37,14 +39,15 @@ def evaluation() -> Evaluation.Config:
     config = Evaluation.Config()
     config.name = "eval"
     config.objective = "Measure."
-    component = EvalComponent.Config()
-    component.kind = "benchmark"
-    component.name = "c"
-    config.components["c"] = component
+    benchmark = Benchmark.Config()
+    benchmark.name = "c"
+    benchmark.repo = "test"
+    benchmark.objective = "Measure."
+    config.benchmarks["c"] = benchmark
     treatment = TreatmentSpec.Config()
     treatment.name = "arm"
     treatment.description = "The arm."
-    config.treatment = treatment
+    config.treatments = [treatment]
     return config
 
 
@@ -97,8 +100,7 @@ def test_a_factory_runs_and_reports(tmp_path: Path) -> None:
     )
     written = json_loads((tmp_path / "r.json").read_text(), dict[str, PlainTree])
     assert written["run_id"] == "r"
-    report = json_loads((tmp_path / "report.json").read_text(), dict[str, PlainTree])
-    assert report["evaluation"] == "eval"
+    assert not (tmp_path / "report.json").exists()
     provenance = receipt.provenance["config"]
     assert isinstance(provenance, dict)
     assert provenance["objective"] == "Changed."
@@ -199,7 +201,7 @@ def test_a_factory_reads_its_local_runtime(tmp_path: Path) -> None:
     assert runtime["values"] == {"extra": "x"}
 
 
-def test_the_report_merges_earlier_runs_with_the_fresh_one(tmp_path: Path) -> None:
+def test_a_factory_does_not_interpret_earlier_runs(tmp_path: Path) -> None:
     for name, run_id, score in (("a", "old", 2.0), ("z", "r", 10.0)):
         RunReceipt(
             campaign_id="eval",
@@ -212,8 +214,7 @@ def test_the_report_merges_earlier_runs_with_the_fresh_one(tmp_path: Path) -> No
 
     run_factory(f"{_HERE}.evaluation", output_dir=tmp_path, run_id="r")
 
-    report = json_loads((tmp_path / "report.json").read_text(), dict[str, PlainTree])
-    assert report["rows"] == [["arm", 2.0, 1]]
+    assert not (tmp_path / "report.json").exists()
 
 
 def test_the_cli_runs_a_factory(

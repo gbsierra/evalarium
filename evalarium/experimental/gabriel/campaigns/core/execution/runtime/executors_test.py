@@ -9,41 +9,36 @@ import sys
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop import (
+from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+    Benchmark,
+)
+from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.campaigns.core.definition.prompts import (
+    Prompt,
+    PromptBlock,
+)
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.session import (
     KnowOpRunResult,
     KnowOpRunSpec,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.adapters.priml import (
-    NativeExperimentRef,
-    NativeRunArtifacts,
-)
-from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
-from evalarium.experimental.gabriel.campaigns.core.definition.workload import (
-    CampaignWorkload,
-)
-from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import (
-    KnowOpRuntime,
-    NativeRuntimeTarget,
-    RuntimeBinding,
-    TrackinizerTarget,
-)
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime import executors
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.execution import (
-    NativeRunOptions,
-)
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.executors import (
     KnowOpNativeExecutor,
-    PriMLNativeExecutor,
     build_trackinizer_lifecycle,
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.preflight import (
     DeploymentPreflightError,
 )
-from evalarium.experimental.gabriel.evals.core.config.evaluation import (
-    EvalComponent,
-    Evaluation,
+from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.definition.treatments import (
+    TreatmentSpec,
 )
-from evalarium.experimental.gabriel.evals.core.config.treatments import TreatmentSpec
+from evalarium.experimental.gabriel.shared.runtime import (
+    KnowOpRuntime,
+    NativeRuntimeTarget,
+    RuntimeBinding,
+    TrackinizerTarget,
+)
 
 
 def _evaluation(
@@ -56,16 +51,18 @@ def _evaluation(
     config = Evaluation.Config()
     config.name = "eval"
     config.objective = "Measure."
-    component = EvalComponent.Config()
-    component.kind = "benchmark"
-    component.name = "c"
-    config.components["c"] = component
+    benchmark = Benchmark.Config()
+    benchmark.name = "c"
+    benchmark.repo = "test"
+    benchmark.objective = "Measure."
+    config.benchmarks["c"] = benchmark
     treatment = TreatmentSpec.Config()
     treatment.name = "arm"
     treatment.description = "The arm."
     treatment.target_name = target_name
-    config.treatment = treatment
-    config.campaign = campaign
+    config.treatments = [treatment]
+    if campaign is not None:
+        config.campaigns["campaign"] = campaign
     if runtime is not None:
         config.runtime = runtime
     config.output_dir = tmp_path / "out"
@@ -76,168 +73,7 @@ def _campaign() -> Campaign.Config:
     config = Campaign.Config()
     config.name = "camp"
     config.description = "d"
-    config.workload = CampaignWorkload.Config(owner="o", factory="m:f")
     return config
-
-
-@dataclass(kw_only=True, slots=True)
-class _Priml:
-    """Fake PriML launcher: records its calls, returns or raises as told."""
-
-    artifacts: NativeRunArtifacts | None = None
-    validated: list[tuple[Path, NativeExperimentRef, Path | None]] = field(
-        default_factory=list[tuple[Path, "NativeExperimentRef", Path | None]],
-    )
-    runs: list[NativeRunOptions] = field(default_factory=list["NativeRunOptions"])
-
-    def validate(
-        self,
-        python: Path,
-        experiment: NativeExperimentRef,
-        *,
-        source: Path | None = None,
-    ) -> None:
-        self.validated.append((python, experiment, source))
-
-    def run(self, options: NativeRunOptions) -> NativeRunArtifacts:
-        self.runs.append(options)
-        if self.artifacts is None:
-            raise RuntimeError("launcher died")
-        return self.artifacts
-
-
-def _install_priml(monkeypatch: pytest.MonkeyPatch, fake: _Priml) -> None:
-    monkeypatch.setattr(executors, "validate_native_factory", fake.validate)
-    monkeypatch.setattr(executors, "run_native", fake.run)
-
-
-def test_priml_execution_requires_a_campaign(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="requires an eval campaign"):
-        PriMLNativeExecutor.Config().make().execute(_evaluation(tmp_path), run_id="r")
-
-
-def test_priml_execution_runs_the_campaign_factory(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    metrics = tmp_path / "metrics.json"
-    metrics.write_text(json.dumps({"acc": 1.0}), encoding="utf-8")
-    fake = _Priml(
-        artifacts=NativeRunArtifacts(
-            run_dir=tmp_path,
-            log=tmp_path / "log",
-            config=tmp_path / "config",
-            metrics=metrics,
-            results=tmp_path / "results",
-            checkpoints=tmp_path / "ckpt",
-        ),
-    )
-    _install_priml(monkeypatch, fake)
-    runtime = RuntimeBinding.Config()
-    runtime.values["priml_source"] = str(tmp_path / "src")
-    runtime.launcher_environment["L"] = "1"
-    evaluation = _evaluation(tmp_path, campaign=_campaign(), runtime=runtime)
-    config = PriMLNativeExecutor.Config()
-    config.overrides = ("a=1",)
-    executor = config.make()
-    plan = evaluation.prepare_plan(run_id="r", native_revisions={"priml": "abc"})
-
-    result = executor.execute(evaluation, run_id="r", plan=plan)
-
-    assert executor.config == config
-    assert (result.status, result.run_id) == ("complete", "r")
-    assert result.native_revisions == {"priml": "abc"}
-    assert result.metrics == {"acc": 1.0}
-    assert result.artifacts == {
-        "run_dir": str(tmp_path),
-        "log": str(tmp_path / "log"),
-        "config": str(tmp_path / "config"),
-        "metrics": str(metrics),
-        "results": str(tmp_path / "results"),
-        "checkpoints": str(tmp_path / "ckpt"),
-    }
-    python, experiment, source = fake.validated[0]
-    assert (python, source) == (Path(sys.executable), tmp_path / "src")
-    assert (experiment.factory.owner, experiment.factory.name) == ("o", "m:f")
-    assert experiment.overrides == ("a=1",)
-    options = fake.runs[0]
-    assert options.experiment is experiment
-    assert (options.python, options.priml_source) == (
-        Path(sys.executable),
-        tmp_path / "src",
-    )
-    assert options.timeout_seconds == 300.0
-    assert options.output_dir == tmp_path / "out/eval/arm/r"
-    assert options.environment is not None
-    assert options.environment["L"] == "1"
-    assert options.environment["priml_source"] == str(tmp_path / "src")
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [(None, {}), ("[1, 2]", {"native": [1, 2]}), ("{bad", {})],
-)
-def test_priml_metrics_are_kept_without_a_schema(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    text: str | None,
-    expected: dict[str, object],
-) -> None:
-    metrics = None
-    if text is not None:
-        metrics = tmp_path / "metrics.json"
-        metrics.write_text(text, encoding="utf-8")
-    _install_priml(
-        monkeypatch,
-        _Priml(artifacts=NativeRunArtifacts(run_dir=tmp_path, metrics=metrics)),
-    )
-    evaluation = _evaluation(tmp_path, campaign=_campaign())
-
-    result = PriMLNativeExecutor.Config().make().execute(evaluation, run_id="r")
-
-    assert result.metrics == expected
-
-
-def test_a_missing_metrics_file_reads_as_no_metrics(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _install_priml(
-        monkeypatch,
-        _Priml(
-            artifacts=NativeRunArtifacts(
-                run_dir=tmp_path,
-                metrics=tmp_path / "absent.json",
-            ),
-        ),
-    )
-    evaluation = _evaluation(tmp_path, campaign=_campaign())
-
-    result = PriMLNativeExecutor.Config().make().execute(evaluation, run_id="r")
-
-    assert result.metrics == {}
-
-
-def test_a_priml_failure_is_a_failed_result(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = _Priml()
-    _install_priml(monkeypatch, fake)
-    evaluation = _evaluation(tmp_path, campaign=_campaign())
-    config = PriMLNativeExecutor.Config()
-    config.timeout_seconds = 5.0
-    config.priml_source = tmp_path
-    config.python = Path("py")
-
-    result = config.make().execute(evaluation, run_id="r")
-
-    assert (result.status, result.run_id) == ("failed", "r")
-    assert result.failure_reason == "RuntimeError: launcher died"
-    assert result.artifacts == {"log": str(tmp_path / "out/eval/arm/r/priml.log")}
-    assert fake.runs[0].timeout_seconds == 5.0
-    assert fake.validated[0][0] == Path("py")
-    assert fake.validated[0][2] == tmp_path
 
 
 @dataclass(kw_only=True, slots=True)
@@ -363,8 +199,13 @@ def test_a_managed_remote_session_runs_against_its_target(
         {"time_limit": "60", "trax": "trax", "result_path": "/srv/run/result.json"},
     )
     campaign = _campaign()
-    campaign.prompt = tmp_path / "p.md"
-    campaign.prompt.write_text("P", encoding="utf-8")
+    prompt_path = tmp_path / "p.md"
+    prompt_path.write_text("P", encoding="utf-8")
+    campaign.prompt = Prompt.Config(
+        name="campaign",
+        blocks={"prompt": PromptBlock.Config(id="prompt", path=prompt_path)},
+        order=("prompt",),
+    )
     campaign.skills = (tmp_path / "s.md",)
     evaluation = _evaluation(
         tmp_path,
@@ -563,20 +404,18 @@ def test_a_native_session_environment_needs_the_runtime_capability(
     assert fake.specs == []
 
 
-def test_runtime_values_place_the_session_when_knowop_config_is_silent(
+def test_typed_knowop_runtime_places_the_session(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = _install_knowop(monkeypatch)
     runtime = _knowop_runtime(connection_check=True)
-    runtime.values.update(
-        {
-            "knowop_profile": "vp",
-            "knowop_host": "vh",
-            "knowop_remote_cwd": "/srv/v",
-            "cwd": "/c",
-        },
-    )
+    assert isinstance(runtime.knowop, KnowOpRuntime.Config)
+    runtime.knowop.profile = "vp"
+    runtime.knowop.host = "vh"
+    runtime.knowop.remote_cwd = "/srv/v"
+    runtime.knowop.placement = "host"
+    runtime.values["cwd"] = "/c"
     evaluation = _evaluation(tmp_path, runtime=runtime)
 
     _executor().execute(evaluation, run_id="r")
@@ -740,6 +579,8 @@ def test_a_bare_system_prompt_states_the_defaults(
         "- KnowOp host: <unspecified>\n"
         "- Campaign result JSON: <declare result_path>\n"
         "- Parent session limit: provider-defined; reserve drain time explicitly\n"
+        "Resolved evaluation objective (authoritative):\n"
+        "Measure.\n"
         "When invoking native tools, use the authoritative values above; do "
         "not use saved defaults or another campaign.\n"
     )
@@ -762,14 +603,20 @@ def test_the_system_prompt_states_every_authoritative_value(
     runtime.values.update(
         {
             "knowop": "/opt/ko",
-            "knowop_placement": "current",
             "result_path": "/r.json",
             "time_limit": "120",
         },
     )
+    assert isinstance(runtime.knowop, KnowOpRuntime.Config)
+    runtime.knowop.placement = "current"
     campaign = _manifest(tmp_path, {"a": {"acquisition": "fetch.md"}})
-    campaign.prompt = tmp_path / "p.md"
-    campaign.prompt.write_text("P {{RUN}} {{OTHER}}", encoding="utf-8")
+    prompt_path = tmp_path / "p.md"
+    prompt_path.write_text("P {{RUN}} {{OTHER}}", encoding="utf-8")
+    campaign.prompt = Prompt.Config(
+        name="campaign",
+        blocks={"prompt": PromptBlock.Config(id="prompt", path=prompt_path)},
+        order=("prompt",),
+    )
     manifest = tmp_path / "inputs.json"
     evaluation = _evaluation(
         tmp_path,
@@ -797,6 +644,8 @@ def test_the_system_prompt_states_every_authoritative_value(
         f"- Trackinizer URL: {url}\n"
         f"- Trax executable: {trax}\n"
         "- graph target: g\n"
+        "Resolved evaluation objective (authoritative):\n"
+        "Measure.\n"
         "Authoritative session environment (use these exact values):\n"
         "- RUN=x\n"
         "- TRACKINIZER_GRAPH=g\n"

@@ -3,8 +3,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import json
 
@@ -13,19 +12,7 @@ from treekle import from_plain, to_plain
 
 import pytest
 
-from evalarium.experimental.gabriel.evals.systemone_aircopbench.experiments import (
-    baseline,
-    systemone,
-)
-from evalarium.experimental.gabriel.evals.systemone_aircopbench.runner.deployment import (
-    systemone_aircopbench,
-)
-from evalarium.experimental.gabriel.campaigns.core.definition import (
-    ExecutionBudget,
-    PromptProfile,
-    RuntimeBinding,
-    TrackinizerTarget,
-)
+from evalarium.experimental.gabriel.campaigns.core.definition import Prompt
 from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import (
     load_receipts,
 )
@@ -37,6 +24,22 @@ from evalarium.experimental.gabriel.evals.core import (
     Evaluation,
     TreatmentSpec,
 )
+from evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments import (
+    baseline,
+    systemone,
+)
+from evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.runner.deployment import (
+    systemone_aircopbench,
+)
+from evalarium.experimental.gabriel.shared.runtime import (
+    ExecutionBudget,
+    RuntimeBinding,
+    TrackinizerTarget,
+)
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class FakeExecutor:
@@ -53,7 +56,7 @@ class FakeExecutor:
         del run_id
         return ExecutionResult(
             status="completed",
-            metrics={eval_run.primary_metric: self.score},
+            metrics={"primary_score": self.score},
             native_ids={"target": eval_run.treatment.target_name or ""},
         )
 
@@ -100,14 +103,18 @@ def test_treekle_roundtrip_preserves_types_paths_and_callables() -> None:
     assert isinstance(sys1_target, TrackinizerTarget.Config)
     assert sys1_target.deployment is systemone_aircopbench
 
-    assert isinstance(rebuilt.prompt_profile, PromptProfile.Config)
-    assert rebuilt.prompt_profile.name == "research-swarm.v1"
-    rebuilt_campaign = rebuilt.campaign
+    assert isinstance(rebuilt.prompt, Prompt.Config)
+    assert rebuilt.prompt.name == "research-swarm.v1"
+    rebuilt_campaign = rebuilt.campaigns["aircopbench"]
     assert rebuilt_campaign is not None
-    original_campaign = cfg.campaign
+    original_campaign = cfg.campaigns["aircopbench"]
     assert original_campaign is not None
-    assert isinstance(rebuilt_campaign.make().prompt, Path)
-    assert rebuilt_campaign.make().prompt == original_campaign.make().prompt
+    rebuilt_prompt = rebuilt_campaign.make().prompt
+    original_prompt = original_campaign.make().prompt
+    assert isinstance(rebuilt_prompt, Prompt)
+    assert isinstance(original_prompt, Prompt)
+    assert rebuilt_prompt.name == original_prompt.name
+    assert rebuilt_prompt.sources == original_prompt.sources
 
 
 def test_traverse_swaps_budget_for_sweeps() -> None:
@@ -144,8 +151,8 @@ def test_injectable_executor_emits_standard_receipt(tmp_path: Path) -> None:
 
 def test_invalid_target_selection_raises_in_init() -> None:
     cfg = baseline()
-    assert isinstance(cfg.treatment, TreatmentSpec.Config)
-    cfg.treatment.target_name = "does-not-exist"
+    assert isinstance(cfg.treatments[0], TreatmentSpec.Config)
+    cfg.treatments[0].target_name = "does-not-exist"
     with pytest.raises(ValueError, match="unknown target"):
         cfg.make()
 
@@ -153,7 +160,7 @@ def test_invalid_target_selection_raises_in_init() -> None:
 def test_cli_launch_with_override_writes_receipt_and_report(tmp_path: Path) -> None:
     exit_code = main(
         [
-            "evalarium.experimental.gabriel.evals.systemone_aircopbench.experiments.systemone",
+            "evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments.systemone",
             "--override",
             "budget.max_cost_usd=2.5",
             "--override",
@@ -167,9 +174,7 @@ def test_cli_launch_with_override_writes_receipt_and_report(tmp_path: Path) -> N
     assert exit_code == 0
 
     receipt_path = tmp_path / "cli-smoke-1.json"
-    report_path = tmp_path / "report.json"
     assert receipt_path.is_file()
-    assert report_path.is_file()
 
     payload = json.loads(receipt_path.read_text(encoding="utf-8"))
     assert payload["schema"] == "rekursiv.run_receipt.v1"
@@ -177,8 +182,6 @@ def test_cli_launch_with_override_writes_receipt_and_report(tmp_path: Path) -> N
     assert payload["provenance"]["config"]["budget"]["max_cost_usd"] == 2.5
     assert payload["provenance"]["config"]["budget"]["max_duration_seconds"] == 900
 
-    report = json.loads(report_path.read_text(encoding="utf-8"))
-    assert report["schema"] == "rekursiv.eval_report.v1"
 
 
 if __name__ == "__main__":

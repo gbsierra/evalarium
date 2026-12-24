@@ -16,7 +16,7 @@ from treekle import PlainTree, from_plain, to_plain
 
 
 if TYPE_CHECKING:
-    from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
+    from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
         BenchmarkCase,
         PanelDefinition,
     )

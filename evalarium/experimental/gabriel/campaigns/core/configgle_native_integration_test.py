@@ -9,20 +9,16 @@ import json
 
 from configgle import Fig
 
-from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
-    CaseEvaluationResult,
-    ProvenanceRecord,
-)
-from evalarium.experimental.gabriel.benchmarks.core.execution.predictions import (
+from evalarium.experimental.gabriel.benchmarks.core.execution._in_progress.predictions import (
     RawPredictionRecord,
 )
-from evalarium.experimental.gabriel.benchmarks.core.execution.resources import (
+from evalarium.experimental.gabriel.benchmarks.core.execution._in_progress.resources import (
     PhaseCost,
     ResourcePhases,
 )
-from evalarium.experimental.gabriel.campaigns.core.definition import (
-    TrackinizerTarget,
-    load_local_runtime,
+from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
+    CaseEvaluationResult,
+    ProvenanceRecord,
 )
 from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import (
     RunReceipt,
@@ -30,20 +26,22 @@ from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import (
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.executors import (
     KnowOpNativeExecutor,
-)
-from evalarium.experimental.gabriel.evals.core.adapters.trackinizer import (
     build_trackinizer_lifecycle,
 )
-from evalarium.experimental.gabriel.evals.graph_contamination import (
+from evalarium.experimental.gabriel.evals.catalog.graph_contamination import (
     experiments as gc_exp,
 )
-from evalarium.experimental.gabriel.evals.long_horizon_memory import (
+from evalarium.experimental.gabriel.evals.catalog.long_horizon_memory import (
     experiments as lhm_exp,
 )
-from evalarium.experimental.gabriel.evals.systemone_aircopbench import (
+from evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench import (
     experiments as sys1_exp,
 )
-from evalarium.experimental.gabriel.validation.repository import (
+from evalarium.experimental.gabriel.shared.runtime import (
+    TrackinizerTarget,
+    load_local_runtime,
+)
+from evalarium.experimental.gabriel.shared.validation.repository import (
     validate_configgle_factories,
 )
 

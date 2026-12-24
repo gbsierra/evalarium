@@ -2,12 +2,11 @@ r"""Launch a Configgle-based campaign/eval factory with CLI overrides.
 
 Resolves the factory with ``configgle.launch.resolve_config``, applies
 overrides with ``configgle.apply_overrides``, runs it, and writes a
-``rekursiv.run_receipt.v1`` receipt (its provenance holds the config) and a
-comparison report.
+``rekursiv.run_receipt.v1`` receipt (its provenance holds the config).
 
 Examples:
   python -m evalarium.experimental.gabriel.campaigns.core.execution.runtime \
-      evalarium.experimental.gabriel.evals.systemone_aircopbench.experiments.systemone \
+      evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments.systemone \
       --override budget.max_cost_usd=2.0 --output-dir /opt/scratch/runs/pilot-out
 
 """
@@ -22,25 +21,17 @@ import argparse
 from configgle import apply_overrides
 from configgle.launch import resolve_config
 
-from evalarium.experimental.gabriel.campaigns.core.definition.local import (
-    LocalRuntimeData,
-    load_local_runtime,
+from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import (
+    RunReceipt,
 )
-from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import (
+from evalarium.experimental.gabriel.evals.core import Evaluation
+from evalarium.experimental.gabriel.shared.runtime import (
     KnowOpRuntime,
+    LocalRuntimeData,
     NativeRuntimeTarget,
     RuntimeBinding,
     TrackinizerTarget,
-)
-from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import (
-    RunReceipt,
-    load_receipts,
-    merge_receipts,
-)
-from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.reporting import (
-    build_comparison,
-    write_comparison,
+    load_local_runtime,
 )
 
 
@@ -62,7 +53,7 @@ def run_factory(
       factory_path: Dotted path to a zero-argument factory.
       overrides: ``PATH=VALUE`` config overrides.
       local_runtime: A ``runtime.local.json`` whose values join the runtime's.
-      output_dir: Where receipts and the comparison report go.
+      output_dir: Where receipts go.
       run_id: The run's id; generated when not given.
 
     Returns:
@@ -149,7 +140,7 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         "--output-dir",
         type=Path,
         default=None,
-        help="Directory to write RunReceipt JSON and report.json.",
+        help="Directory to write RunReceipt JSON.",
     )
     parser.add_argument(
         "--run-id",
@@ -268,16 +259,9 @@ def _apply_native_target_paths(
 
 
 def _run(config: Evaluation.Config, *, run_id: str | None) -> RunReceipt:
-    """Run a configured evaluation, then refresh its output's comparison report."""
+    """Run a configured evaluation and return its factual receipt."""
     eval_run = config.make()
-    receipt = eval_run.run(run_id=run_id)
-    if config.output_dir is not None:
-        receipts = merge_receipts(load_receipts(config.output_dir), (receipt,))
-        write_comparison(
-            build_comparison(eval_run, receipts),
-            config.output_dir / "report.json",
-        )
-    return receipt
+    return eval_run.run(run_id=run_id)
 
 
 __all__ = ["main", "run_factory"]

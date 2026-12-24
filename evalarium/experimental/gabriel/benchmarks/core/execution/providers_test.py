@@ -6,12 +6,12 @@ import json
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
-    BenchmarkCase,
-    PanelDefinition,
-)
 from evalarium.experimental.gabriel.benchmarks.core.execution.providers import (
     ManifestCaseProvider,
+)
+from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+    BenchmarkCase,
+    PanelDefinition,
 )
 
 

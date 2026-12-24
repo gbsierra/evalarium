@@ -8,13 +8,12 @@ from typing import TYPE_CHECKING
 from configgle import Fig
 from treekle import MutablePlainTree, PlainTree, from_plain, json_loads
 
-from evalarium.experimental.gabriel.benchmarks.core.acquisition import resolve_data_root
-from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
+from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
+    load_case_manifest,
+)
+from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
     BenchmarkCase,
     PanelDefinition,
-)
-from evalarium.experimental.gabriel.benchmarks.core.definitions.loaders import (
-    load_case_manifest,
 )
 
 
@@ -145,23 +144,6 @@ class ManifestCaseProvider:  # pragma: no cover -- manifest-backed provider boun
             manifest_path.parent,
             *manifest_path.parents,
         ]
-        external_candidates: list[Path] = []
-        topic_data_aliases = {
-            "agentic_research": "investigation-eval",
-            "structured_knowledge_operations": "computation-eval",
-            "web_knowledge_access": "retrieval-eval",
-        }
-        for topic, alias in topic_data_aliases.items():
-            if topic in manifest_path.parts:
-                external_source = source_path
-                if external_source.parts[:1] == ("shared",):
-                    external_source = Path(*external_source.parts[1:])
-                external_root = resolve_data_root("wesearch", alias)
-                external_candidates.append(external_root / external_source)
-                break
-        for candidate in external_candidates:
-            if candidate.is_file():
-                return candidate.resolve()
         for root in roots:
             candidate = (root / source_path).resolve()
             if candidate.is_file():

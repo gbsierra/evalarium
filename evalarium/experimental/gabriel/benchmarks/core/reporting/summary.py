@@ -16,15 +16,13 @@ import json
 
 from treekle import PlainTree, from_plain, to_plain
 
-from evalarium.experimental.gabriel.benchmarks.core.acquisition.cache import (
-    resolve_data_root,
-)
-from evalarium.experimental.gabriel.benchmarks.core.definitions.loaders import (
+from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
     load_benchmark,
     load_case_manifest,
     manifest_exists,
     read_manifest,
 )
+from evalarium.experimental.gabriel.benchmarks.core.paths import resolve_data_root
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

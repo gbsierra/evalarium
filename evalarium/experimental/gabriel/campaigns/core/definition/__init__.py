@@ -3,44 +3,14 @@
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import (
     Campaign,
 )
-from evalarium.experimental.gabriel.campaigns.core.definition.local import (
-    LocalKnowOpTarget,
-    LocalRuntimeData,
-    LocalRuntimeTarget,
-    load_local_runtime,
-)
-from evalarium.experimental.gabriel.campaigns.core.definition.problem import ResearchProblem
 from evalarium.experimental.gabriel.campaigns.core.definition.prompts import (
+    Prompt,
     PromptBlock,
-    PromptProfile,
-)
-from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import (
-    ExecutionBudget,
-    KnowOpRuntime,
-    NativeRuntimeTarget,
-    RuntimeBinding,
-    SagentSettings,
-    TrackinizerTarget,
-)
-from evalarium.experimental.gabriel.campaigns.core.definition.workload import (
-    CampaignWorkload,
 )
 
 
 __all__ = [
     "Campaign",
-    "CampaignWorkload",
-    "ExecutionBudget",
-    "KnowOpRuntime",
-    "LocalKnowOpTarget",
-    "LocalRuntimeData",
-    "LocalRuntimeTarget",
-    "NativeRuntimeTarget",
+    "Prompt",
     "PromptBlock",
-    "PromptProfile",
-    "ResearchProblem",
-    "RuntimeBinding",
-    "SagentSettings",
-    "TrackinizerTarget",
-    "load_local_runtime",
 ]

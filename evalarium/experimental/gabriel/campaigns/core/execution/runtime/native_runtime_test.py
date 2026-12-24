@@ -7,14 +7,14 @@ import sys
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import (
-    NativeRuntimeTarget,
-)
 from evalarium.experimental.gabriel.campaigns.core.evidence.revisions import git_output
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
     require_capabilities,
     validate_native_runtime,
     validate_native_runtimes,
+)
+from evalarium.experimental.gabriel.shared.runtime import (
+    NativeRuntimeTarget,
 )
 
 

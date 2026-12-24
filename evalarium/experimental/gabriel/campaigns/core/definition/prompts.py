@@ -1,8 +1,8 @@
-"""Configgle prompt-block and prompt-profile definitions."""
+"""Configgle definitions for reusable prompt blocks and prompts."""
 
 from __future__ import annotations
 
-from collections.abc import MutableSequence
+from collections.abc import MutableMapping
 from dataclasses import field
 from pathlib import Path
 
@@ -10,7 +10,7 @@ from configgle import Fig, Makeable
 
 
 class PromptBlock:
-    """One ordered block inside a versioned prompt profile."""
+    """One ordered, reusable block inside a prompt."""
 
     class Config(Fig["PromptBlock"]):
         id: str = ""
@@ -52,40 +52,62 @@ class PromptBlock:
         self.separator_before = config.separator_before
 
 
-class PromptProfile:
-    """Composable prompt profile replacing YAML block lists."""
+class Prompt:
+    """One ordered prompt made from named, reusable blocks.
 
-    class Config(Fig["PromptProfile"]):
+    ``Prompt`` is the generic prompt value used by campaigns and evaluations.
+    It knows how to order and render prompt sources, but it does not assign
+    meaning to a block name or provide concrete research instructions.
+    """
+
+    class Config(Fig["Prompt"]):
         name: str = ""
-        """Logical profile identifier."""
+        """Logical prompt identifier."""
 
-        topology: Makeable[PromptBlock] | None = None
-        """Named topology block, if this profile declares one."""
-
-        coordination: Makeable[PromptBlock] | None = None
-        """Named coordination-policy block, if declared."""
-
-        deadline: Makeable[PromptBlock] | None = None
-        """Named deadline-policy block, if declared."""
-
-        blocks: MutableSequence[Makeable[PromptBlock]] = field(
-            default_factory=list[Makeable[PromptBlock]],
+        blocks: MutableMapping[str, Makeable[PromptBlock]] = field(
+            default_factory=dict[str, Makeable[PromptBlock]],
         )
-        """Ordered prompt blocks composed into the rendered prompt."""
+        """Named prompt blocks; the names are owned by the caller."""
+
+        order: tuple[str, ...] = ()
+        """Block names in render order; empty means mapping insertion order."""
 
     def __init__(self, config: Config) -> None:
+        names = tuple(config.blocks)
+        order = config.order or names
+        if len(order) != len(set(order)):
+            raise ValueError("prompt block order must not contain duplicates")
+        unknown = tuple(name for name in order if name not in config.blocks)
+        if unknown:
+            raise ValueError(
+                "prompt block order names are not declared: "
+                + ", ".join(unknown),
+            )
         self.name = config.name
-        named = tuple(
-            block.make()
-            for block in (config.topology, config.coordination, config.deadline)
-            if block is not None
-        )
-        self.blocks = named + tuple(block.make() for block in config.blocks)
+        self.blocks = tuple(config.blocks[name].make() for name in order)
 
     @property
     def sources(self) -> tuple[Path, ...]:
-        """Return the ordered prompt source file paths."""
+        """Return the ordered source paths used by this prompt."""
         return tuple(block.path for block in self.blocks)
 
+    def render(self) -> tuple[str, tuple[Path, ...]]:
+        """Read existing block files and return text plus contributing sources.
 
-__all__ = ["PromptBlock", "PromptProfile"]
+        Missing files are skipped so callers can use the same behavior during
+        configuration inspection and execution. Validation of required files
+        remains the responsibility of the owning campaign or evaluation.
+        """
+        chunks: list[str] = []
+        sources: list[Path] = []
+        for block in self.blocks:
+            if not block.path.is_file():
+                continue
+            text = block.path.read_bytes().decode()
+            separator = block.separator_before if chunks else ""
+            chunks.append(separator + text)
+            sources.append(block.path)
+        return "".join(chunks), tuple(sources)
+
+
+__all__ = ["Prompt", "PromptBlock"]

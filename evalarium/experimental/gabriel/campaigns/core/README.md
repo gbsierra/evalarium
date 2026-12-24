@@ -13,33 +13,29 @@ The neutral evaluation composition boundary lives in
 [`../../evals/core/`](../../evals/core/). Campaign core owns campaign mechanics
 and native adapters; it does not own benchmark or evaluation composition.
 
-## Research problem versus runtime target
+## Evaluation objective versus runtime target
 
-`ResearchProblem` is the reusable contract for what an evaluation is trying to
-search or improve: its objective, candidate space, mutable paths, evaluator,
-and primary metric. `CampaignWorkload` separately names an optional native
-evaluator or experiment. Neither object launches a model or executes PriML;
-Sagent/KnowOp and domain evaluators retain those responsibilities.
-
-Campaign-backed evaluations must declare their `ResearchProblem` explicitly.
-There is no implicit objective or workload adaptation from campaign metadata.
+The evaluation owns its research question through `Evaluation.Config.objective`.
+The campaign prompt names the native task and tells Sagent how to use it.
+Nothing in campaign core launches a model or executes PriML; Sagent/KnowOp and
+domain evaluators retain those responsibilities.
 
 `TrackinizerTarget` remains a runtime destination for session placement and
 observability. These are intentionally separate concepts. A campaign describes
-the autonomous procedure; its evaluation explicitly selects the research
-problem and optional native workload.
+the autonomous procedure and its prompt; its evaluation explicitly selects the
+research problem.
 
 ## Subpackages
 
 | Package | Responsibility |
 | --- | --- |
-| [`definition/`](definition/) | Typed `configgle.Fig` definitions for campaigns, prompts, local runtimes, and native runtime bindings. |
+| [`definition/`](definition/) | Typed `configgle.Fig` definitions for campaigns, prompts, and research problems. |
 | [`execution/runtime/`](execution/runtime/) | Execution engine (`executors.py`), CLI launcher (`launch.py`), and `ExecutionResult`. |
-| [`execution/adapters/`](execution/adapters/README.md) | Thin bridges used by campaign execution, including KnowOp, PriML, Sagent, and Trackinizer. |
+| [`execution/adapters/`](execution/adapters/README.md) | Thin bridges used by campaign execution, including KnowOp, Sagent, and Trackinizer. |
 | [`evidence/`](evidence/) | Run receipts, references, artifact hashing, input verification, and git revision capture. |
 
 Top-level CLI modules:
-- `python -m evalarium.experimental.gabriel.validation`
+- `python -m evalarium.experimental.gabriel.shared.validation`
 - `python -m evalarium.experimental.gabriel.campaigns.core.execution.runtime`
 
 ## How a run flows
@@ -47,15 +43,20 @@ Top-level CLI modules:
 ```text
 campaign.py + experiments.py
   → definition/ defines typed configgle factories
-  → definition/local.py binds runtime.local.json overrides
+  → runtime/local.py binds runtime.local.json overrides
   → execution/runtime/executors.py resolves budget, prompts, and target lifecycle
   → native executor runs the workload and returns ExecutionResult
     → optional eval-owned ResultCollector extracts metrics
-  → evidence/ writes RunReceipt; evals.core.reporting compares treatment receipts
+  → evidence/ writes RunReceipt; later analysis may compare treatment receipts
 ```
 
 ## Quick checks
 
 ```bash
-python -m evalarium.experimental.gabriel.validation
+python -m evalarium.experimental.gabriel.shared.validation
 ```
+
+Concrete shared prompt profiles and their markdown blocks live under
+[`../../shared/prompts/`](../../shared/prompts/). Campaign core owns only the
+generic prompt types in `definition/prompts.py`; it does not own the wording of
+research or integration instructions.

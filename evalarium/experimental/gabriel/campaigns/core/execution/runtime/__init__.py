@@ -10,10 +10,6 @@ from evalarium.experimental.gabriel.campaigns.core.execution.runtime.capabilitie
     TargetPreparation,
     TargetRestoration,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.execution import (
-    NativeRunOptions,
-    run_native,
-)
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.lifecycle import (
     run_target_phases,
 )
@@ -25,7 +21,6 @@ from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results imp
 
 __all__ = [
     "ExecutionResult",
-    "NativeRunOptions",
     "TargetArtifactCollection",
     "TargetEndpoint",
     "TargetExecutionContext",
@@ -35,6 +30,5 @@ __all__ = [
     "TargetPreparation",
     "TargetRestoration",
     "normalize_execution_result",
-    "run_native",
     "run_target_phases",
 ]

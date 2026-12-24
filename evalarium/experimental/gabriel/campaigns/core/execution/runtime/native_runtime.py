@@ -19,9 +19,10 @@ from evalarium.experimental.gabriel.campaigns.core.evidence.revisions import git
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from evalarium.experimental.gabriel.campaigns.core.definition.runtime_config import (
+    from evalarium.experimental.gabriel.shared.runtime import (
         NativeRuntimeTarget,
     )
+
 
 
 def validate_native_runtime(target: NativeRuntimeTarget) -> None:

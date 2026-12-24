@@ -14,11 +14,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
-    from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
-        BenchmarkDefinition,
-    )
     from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
         CaseEvaluationResult,
+    )
+    from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+        BenchmarkDefinition,
     )
 
 
@@ -37,6 +37,11 @@ def write_json(destination: Path, payload: PlainTree) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes((json.dumps(payload, indent=2, sort_keys=True) + "\n").encode())
     return path
+
+
+def case_identity(panel: str, case_id: str) -> str:
+    """Return the stable identity for a case inside a benchmark report."""
+    return f"{panel}::{case_id}"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -115,7 +120,7 @@ def build_benchmark_report(
     grouped: dict[str, list[CaseEvaluationResult]] = {}
     for result in results:
         grouped.setdefault(result.panel, []).append(result)
-    observed = {result.case_id for result in results}
+    observed = {case_identity(result.panel, result.case_id) for result in results}
     expected = set(expected_cases)
     missing = tuple(sorted(expected - observed))
     panel_provenance = {
@@ -155,4 +160,10 @@ def build_benchmark_report(
     )
 
 
-__all__ = ["BenchmarkReport", "PanelReport", "build_benchmark_report", "write_json"]
+__all__ = [
+    "BenchmarkReport",
+    "PanelReport",
+    "build_benchmark_report",
+    "case_identity",
+    "write_json",
+]

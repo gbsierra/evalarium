@@ -19,7 +19,7 @@ benchmarks/
 ```
 
 - **`core/`** holds the domain-neutral contracts shared by every benchmark
-  (definitions, acquisition verification, execution, reporting, validation).
+  (definitions, data paths, execution, reporting, validation).
 - **Large datasets, holdouts, and gold answers** stay outside Git under
   `${REKURSIV_DATA_DIR}` and are referenced via `facts.json` / `acquisition.json`
   + SHA-256 lock files.

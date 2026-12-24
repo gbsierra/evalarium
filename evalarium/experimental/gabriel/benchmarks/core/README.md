@@ -1,8 +1,8 @@
 # Benchmark core
 
 `benchmarks.core` contains the domain-neutral building blocks shared by every
-benchmark family. It owns benchmark definitions, panel and case manifests,
-provenance, acquisition verification, execution contracts, normalized results,
+benchmark family. It owns Configgle benchmark definitions, panel and case manifests,
+provenance, data paths, execution contracts, normalized results,
 reports, and benchmark validation.
 
 It must not import campaign runtimes or a concrete benchmark family. Campaigns
@@ -52,9 +52,10 @@ benchmarks/<repo>/<topic>/
 Every active benchmark definition declares both identities.
 
 The executable/composable version of this hierarchy is defined by
-`evalarium.experimental.gabriel.benchmarks.core.config`: `RepoSpec.Config` composes `TopicSpec.Config`, which
-composes `CategorySpec.Config`, which composes `PanelSpec.Config`. The JSON
-manifests (`facts.json`) beside those configs remain factual data, not a second executable
+`definition/benchmark.py`: `Benchmark.Config` composes `Category.Config`,
+which composes `Panel.Config`. The repository owner is the `repo` field on
+`Benchmark.Config`; it is not a separate Configgle object. The JSON manifests
+(`facts.json`) beside those configs remain factual data, not a second executable
 configuration system.
 
 Benchmark packages use the following ownership hierarchy:
@@ -71,10 +72,11 @@ Repo
             └── provenance references
 ```
 
-`RepoSpec.Config`, `TopicSpec.Config`, `CategorySpec.Config`, and
-`PanelSpec.Config` construct this hierarchy with Configgle. Factual manifests
-resolve into the corresponding `BenchmarkDefinition`, `BenchmarkCategory`,
-`PanelDefinition`, and `BenchmarkCase` objects.
+`definition/` contains only `Benchmark.Config`, `Category.Config`, and
+`Panel.Config`. These are the Configgle definitions used for composition and
+A/B variation. The `manifest/` package loads factual manifests into resolved
+`BenchmarkDefinition`, `BenchmarkCategory`, `PanelDefinition`, and
+`BenchmarkCase` objects.
 
 `PanelDefinition` describes a measurement surface; it does not own or
 reimplement the native runner. `SubstrateReference` identifies the source
@@ -88,8 +90,9 @@ Configgle-injected `BenchmarkCaseProvider` materializes cases lazily from the
 owning benchmark's data source at run time. Core never assumes that a large
 dataset is embedded in the definition.
 
-`PanelSpec` may also inject the panel executor and evaluator. The evaluation
-bridge discovers those bindings from the Configgle topic composition and uses
+`Panel.Config` may also inject the panel executor, evaluator, and case provider.
+The evaluation bridge discovers those bindings from the Configgle benchmark
+composition and uses
 the explicit evaluation-level bindings only as overrides. Benchmark packages
 therefore own their native adapters without requiring every eval to duplicate
 the adapter registry.
@@ -101,7 +104,9 @@ lifecycle can remain one native program. The core runner normalizes their
 case-level results without forcing them into a fabricated per-case interface.
 
 Categories group panels by capability. They are not themselves source
-substrates. A holistic benchmark composes categories and suites select panels;
+substrates. A benchmark defines available panels; evaluations select panels
+and splits. Factual manifests may publish named selections, but benchmark core
+does not require every benchmark to define suites.
 shared runner and evaluator code remains in the owning category or native
 repository.
 
@@ -112,26 +117,34 @@ transformation history.
 
 ## Reusable building blocks
 
-In addition to definitions, provenance, cache verification, and validation,
+In addition to definitions, provenance, data paths, and validation,
 `benchmarks.core` provides domain-neutral modules shared across benchmark
 families:
 
-- `definitions/splits.py` — deterministic hash-based unit selection
+- `manifest/splits.py` — deterministic hash-based unit selection
   (`selection_key`, `sort_units_deterministically`, `allocate_suites`) and
   protected-suite guards (`ensure_suite_allowed`).
 - `execution/stateful.py` — stateful lifecycle contract
   (`StatefulMemoryBackend`: `reset`, `ingest`, `maintenance`, `checkpoint`,
   `query`) and evaluator-only gold separation (`TreatmentInput`,
   `EvaluatorGold`, `IsolatedCasePair`, `assert_no_forbidden_keys`).
-- `execution/predictions.py` — immutable raw prediction persistence and
-  versioned re-scoring (`RawPredictionRecord`, `write_raw_predictions`,
-  `load_raw_predictions`, `rescore_predictions`).
-- `execution/resources.py` — standardized resource phases (`ingest`,
-  `maintenance`, `retrieve`, `answer`, `judge`, `storage_bytes`).
-- `reporting/stats.py` — cluster bootstrap confidence intervals and paired
-  cluster diffs (`cluster_bootstrap_ci`, `paired_cluster_diff`).
 - `reporting/summary.py` — read-only markdown/JSON operator summary generator
   (`summarize_benchmark`, `python -m evalarium.experimental.gabriel.benchmarks.core.reporting <facts.json>`).
+
+### In-progress capabilities
+
+The following tested capabilities are intentionally kept outside the stable
+core API until a real production benchmark uses them end to end:
+
+- `execution/_in_progress/predictions.py` — immutable raw prediction
+  persistence and versioned re-scoring.
+- `execution/_in_progress/resources.py` — standardized resource-phase
+  accounting.
+- `reporting/_in_progress/stats.py` — cluster bootstrap confidence intervals
+  and paired cluster differences.
+
+They are not deleted: the directory makes their status visible and keeps them
+available for a future benchmark that proves the need for them.
 
 ## Standard benchmark README / operator-guide sections
 
@@ -142,7 +155,7 @@ Every benchmark family's `README.md` should cover:
 3. Storage breakdown (source data, expanded assets, model weights, generated
    treatment state) and why disk size is not a scientific weight.
 4. Workload scale, suite sizes, and protected-suite rules.
-5. Cost tiers, acquisition policy (`implicit_download: false`), and exact
+5. Cost tiers, input-data policy (`implicit_download: false`), and exact
    local cache layout.
 6. Gold isolation, treatment ladder (`evals/`), and standardized resource phases.
 7. Native metrics (no forced cross-panel average), licenses, known gaps, and an

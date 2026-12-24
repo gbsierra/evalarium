@@ -4,12 +4,12 @@ from typing import TYPE_CHECKING
 
 from treekle import PlainTree, json_loads
 
-from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
-    BenchmarkDefinition,
-    PanelDefinition,
-)
 from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     CaseEvaluationResult,
+)
+from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+    BenchmarkDefinition,
+    PanelDefinition,
 )
 from evalarium.experimental.gabriel.benchmarks.core.reporting.reports import (
     BenchmarkReport,
@@ -63,7 +63,7 @@ def test_counted_results_average_their_numeric_metrics() -> None:
             _result("c", status="failed", metrics={"score": 100}),
             _result("d", panel="q", metrics={"other": 4}),
         ],
-        expected_cases=["a", "b", "c", "d"],
+        expected_cases=["p::a", "p::b", "p::c", "q::d"],
     )
 
     assert report.panels == (
@@ -92,19 +92,19 @@ def test_a_report_is_complete_only_with_every_expected_case() -> None:
     complete = build_benchmark_report(
         _DEFINITION,
         [_result("a")],
-        expected_cases=["a", "a"],
+        expected_cases=["p::a", "p::a"],
     )
     missing = build_benchmark_report(
         _DEFINITION,
         [_result("a")],
-        expected_cases=["b", "a"],
+        expected_cases=["p::b", "p::a"],
     )
     empty = build_benchmark_report(_DEFINITION, [])
 
     assert complete.complete
     assert (complete.expected_cases, complete.unavailable_cases) == (1, ())
     assert not missing.complete
-    assert missing.unavailable_cases == ("b",)
+    assert missing.unavailable_cases == ("p::b",)
     assert not empty.complete
 
 

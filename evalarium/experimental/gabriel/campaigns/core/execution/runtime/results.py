@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 
 from treekle import PlainTree, from_plain
 
-from evalarium.experimental.gabriel.lib.records import PlainRecord
 from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import RunReceipt
+from evalarium.experimental.gabriel.lib.records import PlainRecord
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

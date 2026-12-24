@@ -11,9 +11,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
-    BenchmarkDefinition,
-)
 from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     BenchmarkBatchEvaluator,
     BenchmarkBatchExecutor,
@@ -23,16 +20,20 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     PanelEvaluator,
     PanelExecutor,
 )
+from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+    BenchmarkDefinition,
+)
 from evalarium.experimental.gabriel.benchmarks.core.reporting.reports import (
     BenchmarkReport,
     build_benchmark_report,
+    case_identity,
 )
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from evalarium.experimental.gabriel.benchmarks.core.definitions.benchmark import (
+    from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
         BenchmarkCase,
         PanelDefinition,
     )
@@ -90,7 +91,7 @@ def run_benchmark(
             if provider is None
             else tuple(provider.cases(panel=panel, runtime=runtime))
         )
-        expected_cases.extend(case.case_id for case in cases)
+        expected_cases.extend(case_identity(panel.identity, case.case_id) for case in cases)
         results.extend(
             _run_panel(
                 definition,
@@ -161,8 +162,13 @@ def _run_panel(
             for case in cases
         ]
     if executor is None or evaluator is None:
-        reason = "panel executor and evaluator must both be registered"
-        return [_failed_result(definition, panel, case, reason) for case in cases]
+        missing: list[str] = []
+        if executor is None:
+            missing.append("executor")
+        if evaluator is None:
+            missing.append("evaluator")
+        reason = f"panel {' and '.join(missing)} not registered"
+        return [_unavailable_result(definition, panel, case, reason) for case in cases]
     results: list[CaseEvaluationResult] = []
     for case in cases:
         try:
@@ -232,6 +238,28 @@ def _failed_result(
         provenance={"panel_provenance_refs": panel.provenance_refs},
         failure_reason=reason
         or "adapter failure",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+    )
+
+
+def _unavailable_result(
+    definition: BenchmarkDefinition,
+    panel: PanelDefinition,
+    case: BenchmarkCase,
+    reason: str,
+) -> CaseEvaluationResult:
+    """Return an unavailable result when a panel has no execution binding."""
+    return CaseEvaluationResult(
+        benchmark=definition.name,
+        panel=panel.identity,
+        case_id=case.case_id,
+        split=case.split,
+        status="unavailable",
+        validity="invalid",
+        provenance={
+            "panel_provenance_refs": panel.provenance_refs,
+            "availability": "unconfigured",
+        },
+        failure_reason=reason,
     )
 
 

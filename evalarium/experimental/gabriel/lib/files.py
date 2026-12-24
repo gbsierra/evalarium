@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import hashlib
 
 from treekle import json_dumps
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def sha256(path: Path) -> str:
