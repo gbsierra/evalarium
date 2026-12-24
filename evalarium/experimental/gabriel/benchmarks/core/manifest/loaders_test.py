@@ -10,7 +10,6 @@ import pytest
 
 from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
     Benchmark,
-    Category,
     Panel,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
@@ -603,52 +602,53 @@ def test_loaders_reject_another_schema(
 
 
 def _topic(tmp_path: Path) -> Benchmark.Config:
+    _write(tmp_path / "panel.json", {**_panel(), "category": "c"})
     _write(
         tmp_path / "category.json",
         {
             "schema": _CATEGORY,
             "name": "c",
             "objective": "co",
+            "panels": ["panel.json"],
             "provenance_refs": ["a"],
             "metadata": {"k": 1},
         },
     )
-    _write(tmp_path / "panel.json", _panel())
-    _write(tmp_path / "other.json", _panel("q"))
-    panel = Panel.Config()
-    panel.name = "p"
-    panel.objective = "po"
-    panel.manifest = tmp_path / "panel.json"
-    category = Category.Config()
-    category.name = "c"
-    category.objective = "co"
-    category.manifest = tmp_path / "category.json"
-    category.panels.append(panel)
-    topic = Benchmark.Config()
-    topic.name = "t"
-    topic.repo = "r"
-    topic.objective = "to"
-    topic.categories.append(category)
-    return topic
-
-
-def test_load_benchmark_from_config_composes_panels(tmp_path: Path) -> None:
-    config = _topic(tmp_path)
     _write(
         tmp_path / "prov.json",
         {"schema": _PROVENANCE, "entries": {"a": {"kind": "k", "name": "n"}}},
     )
-    config.provenance_manifest = tmp_path / "prov.json"
-    config.acquisition = tmp_path / "acq.json"
-    benchmark = load_benchmark_from_config(config.make())
+    _write(
+        tmp_path / "benchmark.json",
+        {
+            "schema": _BENCHMARK,
+            "name": "t",
+            "objective": "to",
+            "repo": "r",
+            "topic": "t",
+            "version": "0.1",
+            "acquisition": "acq.json",
+            "provenance_manifest": "prov.json",
+            "categories": [{"manifest": "category.json"}],
+            "suites": [{"name": "smoke", "panels": ["c/p"]}],
+        },
+    )
+    topic = Benchmark.Config()
+    topic.facts = tmp_path / "benchmark.json"
+    topic.panels["c/p"] = Panel.Config()
+    return topic
+
+
+def test_load_benchmark_from_config_loads_facts(tmp_path: Path) -> None:
+    benchmark = load_benchmark_from_config(_topic(tmp_path).make())
 
     assert (benchmark.name, benchmark.repo, benchmark.topic) == ("t", "r", "t")
     assert (benchmark.objective, benchmark.version, benchmark.status) == (
         "to",
         "0.1",
-        "experimental",
+        None,
     )
-    assert benchmark.acquisition == str(tmp_path / "acq.json")
+    assert benchmark.acquisition == "acq.json"
     assert [panel.identity for panel in benchmark.panels] == ["c/p"]
     (category,) = benchmark.categories
     assert (category.name, category.objective, category.provenance_refs) == (
@@ -658,75 +658,32 @@ def test_load_benchmark_from_config_composes_panels(tmp_path: Path) -> None:
     )
     assert category.metadata == {"k": 1}
     assert category.panels == benchmark.panels
-    assert benchmark.suites == ()
+    assert [suite.name for suite in benchmark.suites] == ["smoke"]
     assert benchmark.provenance == (ProvenanceEntry(id="a", kind="k", name="n"),)
 
 
-def test_a_topic_without_provenance_or_acquisition(tmp_path: Path) -> None:
-    benchmark = load_benchmark_from_config(_topic(tmp_path).make())
+def test_a_topic_needs_a_factual_manifest() -> None:
+    with pytest.raises(ValueError, match="must declare a factual manifest"):
+        load_benchmark_from_config(Benchmark.Config().make())
 
-    assert (benchmark.acquisition, benchmark.provenance) == (None, ())
 
+def test_a_topic_needs_panels(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "benchmark.json",
+        {"schema": _BENCHMARK, "name": "t", "objective": "to"},
+    )
+    config = Benchmark.Config()
+    config.facts = tmp_path / "benchmark.json"
 
-def test_a_topic_needs_categories(tmp_path: Path) -> None:
-    config = _topic(tmp_path)
-    config.categories.clear()
-
-    with pytest.raises(ValueError, match="declares no categories"):
+    with pytest.raises(ValueError, match="requires at least one panel"):
         load_benchmark_from_config(config.make())
 
 
-def test_a_topic_category_must_declare_its_manifest(tmp_path: Path) -> None:
+def test_a_topic_rejects_unknown_panel_bindings(tmp_path: Path) -> None:
     config = _topic(tmp_path)
-    category = config.categories[0]
-    assert isinstance(category, Category.Config)
-    category.manifest = None
+    config.panels["missing"] = Panel.Config()
 
-    with pytest.raises(ValueError, match="category 'c' must declare a factual"):
-        load_benchmark_from_config(config.make())
-
-
-def test_a_topic_category_must_match_its_manifest(tmp_path: Path) -> None:
-    config = _topic(tmp_path)
-    category = config.categories[0]
-    assert isinstance(category, Category.Config)
-    category.name = "x"
-
-    with pytest.raises(ValueError, match="configured category 'x' does not match"):
-        load_benchmark_from_config(config.make())
-
-
-def test_a_topic_category_must_enable_a_panel(tmp_path: Path) -> None:
-    config = _topic(tmp_path)
-    category = config.categories[0]
-    assert isinstance(category, Category.Config)
-    category.panels.pop(0)
-
-    with pytest.raises(ValueError, match="selects no panels"):
-        load_benchmark_from_config(config.make())
-
-
-def test_a_topic_panel_must_declare_its_manifest(tmp_path: Path) -> None:
-    config = _topic(tmp_path)
-    category = config.categories[0]
-    assert isinstance(category, Category.Config)
-    panel = category.panels[0]
-    assert isinstance(panel, Panel.Config)
-    panel.manifest = None
-
-    with pytest.raises(ValueError, match="panel c/p must declare a factual manifest"):
-        load_benchmark_from_config(config.make())
-
-
-def test_a_topic_panel_must_match_its_manifest(tmp_path: Path) -> None:
-    config = _topic(tmp_path)
-    category = config.categories[0]
-    assert isinstance(category, Category.Config)
-    panel = category.panels[0]
-    assert isinstance(panel, Panel.Config)
-    panel.manifest = tmp_path / "other.json"
-
-    with pytest.raises(ValueError, match="configured panel 'p' does not match"):
+    with pytest.raises(ValueError, match="binds unknown panels: missing"):
         load_benchmark_from_config(config.make())
 
 

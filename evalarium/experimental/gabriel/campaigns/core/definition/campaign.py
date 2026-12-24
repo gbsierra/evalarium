@@ -18,9 +18,6 @@ class Campaign:
         name: str = ""
         """Unique campaign identifier."""
 
-        description: str = ""
-        """Short summary of the autonomous campaign procedure."""
-
         prompt: Makeable[Prompt] | None = None
         """The campaign's ordered prompt blocks."""
 
@@ -31,13 +28,12 @@ class Campaign:
         """Path to the campaign-wide input contract shared by its runs."""
 
     def __init__(self, config: Config) -> None:
-        if not config.name.strip() or not config.description.strip():
+        if not config.name.strip():
             raise ValueError(
-                "campaign name and description must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+                "campaign name must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         self.config = config
         self.name = config.name
-        self.description = config.description
         self.prompt = config.prompt.make() if config.prompt is not None else None
         self.skills = tuple(config.skills)
         self.input_manifest = config.input_manifest

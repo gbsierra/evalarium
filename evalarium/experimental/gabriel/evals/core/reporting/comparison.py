@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 class _Named(Protocol):
-    """Anything with a name, such as a treatment."""
+    """Anything with a stable evaluation name."""
 
     @property
     def name(self) -> str:
@@ -30,23 +30,9 @@ class _Named(Protocol):
         ...
 
 
-class ComparedEvaluation(Protocol):
-    """The small identity/treatment surface needed by scalar comparison."""
-
-    @property
-    def name(self) -> str:
-        """The evaluation."""
-        ...
-
-    @property
-    def treatments(self) -> Iterable[_Named]:
-        """Its declared treatments."""
-        ...
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class EvaluationComparison:
-    """Deterministic treatment comparison derived only from receipts."""
+    """Deterministic comparison of complete evaluations."""
 
     evaluation: str
     rows: tuple[tuple[str, float, int], ...]
@@ -56,7 +42,7 @@ class EvaluationComparison:
 
     @property
     def winner(self) -> str | None:
-        """The best treatment by mean primary metric, if the comparison is complete."""
+        """The best evaluation by mean metric, if the comparison is complete."""
         if not self.rows or not self.complete:
             return None
         return (max if self.higher_is_better else min)(
@@ -68,7 +54,7 @@ class EvaluationComparison:
         """Serialize this comparison.
 
         Returns:
-          payload: Its schema, rows as ``[treatment, mean, count]``, winner,
+          payload: Its schema, rows as ``[evaluation, mean, count]``, winner,
             direction, completeness, and config hashes.
 
         """
@@ -85,46 +71,49 @@ class EvaluationComparison:
 
 
 def build_comparison(
-    definition: ComparedEvaluation,
+    definition: Iterable[_Named],
     receipts: Iterable[RunReceipt],
     *,
     metric: str,
     higher_is_better: bool,
-    require_all_treatments: bool = False,
+    require_all_evaluations: bool = False,
 ) -> EvaluationComparison:
-    """Explicitly aggregate one scalar metric and verify treatment coverage.
+    """Aggregate one scalar metric and optionally verify evaluation coverage.
 
     This is a convenience analysis, not part of evaluation execution. Callers
     must choose the metric and its ordering because an evaluation may expose
     multiple metrics or require a different analysis altogether.
 
     Args:
-      definition: The evaluation identity and declared treatments.
+      definition: Complete evaluation definitions being compared.
       receipts: Its run receipts.
       metric: The numeric metric to aggregate.
       higher_is_better: Whether larger values win for this analysis.
-      require_all_treatments: Whether to refuse an incomplete comparison.
+      require_all_evaluations: Whether to refuse an incomplete comparison.
 
     Returns:
-      comparison: Each treatment's mean finite selected metric over complete
+      comparison: Each evaluation's mean finite selected metric over complete
         runs, and its config hash when every run agrees on one.
 
     Raises:
-      ValueError: When requiring every treatment, if one has no run or no
+      ValueError: When requiring every evaluation, if one has no run or no
         selected metric, or runs with different config hashes.
 
     """
     grouped: dict[str, list[float]] = {}
-    expected = {item.name for item in definition.treatments}
+    definitions = tuple(definition)
+    if not definitions:
+        raise ValueError("comparison requires at least one evaluation")
+    expected = {item.name for item in definitions}
     seen: set[str] = set()
     hashes: dict[str, set[str]] = {}
     for receipt in receipts:
-        if receipt.treatment is None:
+        if receipt.eval_id is None:
             continue
-        seen.add(receipt.treatment)
+        seen.add(receipt.eval_id)
         digest = receipt.provenance.get("resolved_config_sha256")
         if isinstance(digest, str) and digest:
-            hashes.setdefault(receipt.treatment, set()).add(digest)
+            hashes.setdefault(receipt.eval_id, set()).add(digest)
         value = receipt.metrics.get(metric)
         if (
             receipt.status == "complete"
@@ -132,19 +121,19 @@ def build_comparison(
             and not isinstance(value, bool)
             and math.isfinite(value)
         ):
-            grouped.setdefault(receipt.treatment, []).append(float(value))
+            grouped.setdefault(receipt.eval_id, []).append(float(value))
     complete = seen == expected if expected else True
     missing_metrics = sorted(expected - set(grouped))
-    if require_all_treatments:
+    if require_all_evaluations:
         # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         if not complete:
             raise ValueError(
-                "evaluation did not produce every declared treatment: "
+                "evaluation did not produce every declared evaluation: "
                 + ", ".join(sorted(expected - seen)),
             )
         if missing_metrics:
             raise ValueError(
-                "evaluation treatments missing metric: "
+                "evaluations missing metric: "
                 + ", ".join(missing_metrics),
             )
         inconsistent = sorted(
@@ -152,12 +141,12 @@ def build_comparison(
         )
         if inconsistent:
             raise ValueError(
-                "treatment has inconsistent resolved config hashes: "
+                "evaluation has inconsistent resolved config hashes: "
                 + ", ".join(inconsistent),
             )
         # pragma: no mutate end
     return EvaluationComparison(
-        evaluation=definition.name,
+        evaluation=" vs ".join(sorted(expected)),
         rows=tuple(
             (name, sum(values) / len(values), len(values))
             for name, values in sorted(grouped.items())
@@ -187,7 +176,6 @@ def write_comparison(report: EvaluationComparison, destination: Path) -> Path:
 
 
 __all__ = [
-    "ComparedEvaluation",
     "EvaluationComparison",
     "build_comparison",
     "write_comparison",

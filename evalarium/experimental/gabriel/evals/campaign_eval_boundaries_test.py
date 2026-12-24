@@ -23,24 +23,23 @@ def test_aircopbench_campaign_and_systemone_eval_have_separate_boundaries() -> N
     assert (campaign / "campaign.py").is_file()
     assert (campaign / "prompts" / "campaign.md").is_file()
     assert (evaluation / "experiments.py").is_file()
-    assert baseline().make().treatment.name == "baseline"
-    assert systemone().make().treatment.name == "systemone"
+    assert baseline().make().name == "systemone-aircopbench-baseline"
+    assert systemone().make().name == "systemone-aircopbench-systemone"
 
 
 def test_systemone_protocol_declares_both_arms() -> None:
-    evaluation = protocol().make()
-    assert tuple(arm.name for arm in evaluation.treatments) == (
-        "baseline",
-        "systemone",
+    evaluations = protocol()
+    assert tuple(arm.name for arm in evaluations) == (
+        "systemone-aircopbench-baseline",
+        "systemone-aircopbench-systemone",
     )
-    assert evaluation.treatment.name == "baseline"
 
 
 def test_memory_protocol_declares_both_arms() -> None:
-    evaluation = memory_protocol().make()
-    assert tuple(arm.name for arm in evaluation.treatments) == (
-        "no_memory",
-        "trackinizer_graph",
+    evaluations = memory_protocol()
+    assert tuple(arm.name for arm in evaluations) == (
+        "long-horizon-memory-no-memory",
+        "long-horizon-memory-trackinizer-graph",
     )
 
 

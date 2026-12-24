@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import MutableMapping, MutableSequence
 from dataclasses import field
 from pathlib import Path
-from typing import Self, override
 
 import hashlib
 import json
@@ -22,8 +21,12 @@ from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import 
 )
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
 from evalarium.experimental.gabriel.campaigns.core.definition.prompts import Prompt
-from evalarium.experimental.gabriel.evals.core.definition.treatments import (
-    TreatmentSpec,
+from evalarium.experimental.gabriel.evals.core.definition.integrations import (
+    IntegrationBinding,
+)
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (  # noqa: TC001 -- Configgle overrides resolve these annotations at runtime.
+    CollectorProtocol,
+    ExecutorProtocol,
 )
 from evalarium.experimental.gabriel.shared.runtime import (
     ExecutionBudget,
@@ -44,12 +47,6 @@ class Evaluation:
         benchmarks: MutableMapping[str, Makeable[Benchmark]] = field(
             default_factory=dict[str, Makeable[Benchmark]],
         )
-        # A/B protocol.
-        treatments: MutableSequence[Makeable[TreatmentSpec]] = field(
-            default_factory=list[Makeable[TreatmentSpec]],
-        )
-        repetitions: int = 1
-
         # Execution.
         runtime: Makeable[RuntimeBinding] = field(default_factory=RuntimeBinding.Config)
         budget: Makeable[ExecutionBudget] = field(
@@ -57,22 +54,23 @@ class Evaluation:
         )
         # These are declarative injection points.  Execution supplies defaults
         # when they are left unset; implementations do not belong here.
-        executor: Makeable[object] | None = None
-        collector: Makeable[object] | None = None
-        lifecycle: Makeable[object] | None = None
-        lifecycle_phases: tuple[str, ...] = ()
+        executor: Makeable["ExecutorProtocol"] | None = None
+        collector: Makeable["CollectorProtocol"] | None = None
 
         # Evaluation-level resources.
         prompt: Makeable[Prompt] | None = None
-        skills: tuple[Path, ...] = ()
         inputs: tuple[Path, ...] = ()
-
-        # Run output and internal reproducibility state.
-        output_dir: Path | None = None
-
-        @override
-        def finalize(self) -> Self:
-            return super().finalize()
+        """Eval-owned provenance files hashed into the run receipt."""
+        target_name: str | None = None
+        """Optional runtime target selected by this complete evaluation."""
+        candidate: MutableMapping[str, PlainTree] = field(
+            default_factory=dict[str, PlainTree],
+        )
+        """Opaque candidate context passed to native benchmark executors."""
+        integrations: MutableSequence[Makeable[IntegrationBinding]] = field(
+            default_factory=list[Makeable[IntegrationBinding]],
+        )
+        """Native integrations enabled by this evaluation."""
 
 
 def config_digest(config: Evaluation.Config) -> str:

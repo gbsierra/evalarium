@@ -15,7 +15,7 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.runner import (
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
     BenchmarkCase,
-    BenchmarkDefinition,
+    ResolvedBenchmark,
     PanelDefinition,
 )
 
@@ -30,7 +30,7 @@ _PANEL = PanelDefinition(
         BenchmarkCase(case_id="b", panel="cat/panel"),
     ),
 )
-_DEFINITION = BenchmarkDefinition(
+_DEFINITION = ResolvedBenchmark(
     name="bench",
     objective="o",
     panels=(_PANEL,),

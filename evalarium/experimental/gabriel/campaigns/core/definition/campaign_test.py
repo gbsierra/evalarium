@@ -16,29 +16,21 @@ if TYPE_CHECKING:
 def _campaign() -> Campaign.Config:
     config = Campaign.Config()
     config.name = "c"
-    config.description = "d"
     return config
 
 
-@pytest.mark.parametrize(
-    ("field", "message"),
-    [
-        ("name", "name and description"),
-        ("description", "name and description"),
-    ],
-)
-def test_a_campaign_needs_its_identity(field: str, message: str) -> None:
+def test_a_campaign_needs_its_identity() -> None:
     config = _campaign()
-    setattr(config, field, " ")
+    config.name = " "
 
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match="name must not be empty"):
         config.make()
 
 
 def test_a_campaign_keeps_its_config() -> None:
     campaign = _campaign().make()
 
-    assert (campaign.name, campaign.description) == ("c", "d")
+    assert campaign.name == "c"
     assert campaign.prompt is None
 
 

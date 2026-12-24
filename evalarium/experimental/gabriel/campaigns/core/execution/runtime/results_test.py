@@ -27,7 +27,6 @@ def test_a_result_finalizes_into_a_receipt() -> None:
     receipt = _RESULT.to_receipt(
         campaign_id="c",
         evaluation_id="e",
-        treatment="t",
         run_id="r",
     )
 
@@ -35,7 +34,6 @@ def test_a_result_finalizes_into_a_receipt() -> None:
         campaign_id="c",
         run_id="r",
         status="complete",
-        treatment="t",
         eval_id="e",
         native_revisions={"priml": "abc"},
         input_digests={"in": "d"},
@@ -50,7 +48,6 @@ def test_empty_diagnostics_stay_out_of_provenance() -> None:
     receipt = ExecutionResult(status="failed", failure_reason="x").to_receipt(
         campaign_id="c",
         evaluation_id="e",
-        treatment="t",
         run_id="r",
     )
 
@@ -62,7 +59,6 @@ def test_a_receipt_round_trips_to_its_result() -> None:
     receipt = result.to_receipt(
         campaign_id="c",
         evaluation_id="e",
-        treatment="t",
         run_id="r",
     )
 

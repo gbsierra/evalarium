@@ -60,13 +60,13 @@ def run_factory(
       receipt: The run's receipt.
 
     """
-    config = _configure(
+    config, resolved_output_dir = _configure(
         factory_path,
         overrides=overrides,
         local_runtime=local_runtime,
         output_dir=output_dir,
     )
-    return _run(config, run_id=run_id)
+    return _run(config, run_id=run_id, output_dir=resolved_output_dir)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -85,7 +85,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _add_arguments(parser)
     flags = cast("Flags", parser.parse_args(argv))
-    config = _configure(
+    config, resolved_output_dir = _configure(
         flags.config,
         overrides=flags.override,
         local_runtime=flags.local_runtime,
@@ -96,10 +96,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif flags.print_only:
         text = config.pformat()
     else:
-        receipt = _run(config, run_id=flags.run_id)
+        receipt = _run(
+            config,
+            run_id=flags.run_id,
+            output_dir=resolved_output_dir,
+        )
         text = (
             f"{receipt.status}: eval={receipt.eval_id} "
-            f"treatment={receipt.treatment} run_id={receipt.run_id}"
+            f"run_id={receipt.run_id}"
         )
     print(text)  # noqa: T201 -- The CLI writes its result to stdout.
     return 0
@@ -176,7 +180,7 @@ def _configure(
     overrides: Sequence[str],
     local_runtime: Path | None,
     output_dir: Path | None,
-) -> Evaluation.Config:
+) -> tuple[Evaluation.Config, Path | None]:
     """Resolve a factory and apply overrides, local runtime values, and output."""
     config = _evaluation(factory_path)
     apply_overrides(config, list(overrides))
@@ -184,9 +188,14 @@ def _configure(
         local = load_local_runtime(local_runtime)
         if isinstance(config.runtime, RuntimeBinding.Config):
             _apply_local_runtime(config, local)
-    if output_dir is not None:
-        config.output_dir = output_dir.expanduser().resolve()
-    return config
+    resolved_output_dir = (
+        output_dir.expanduser().resolve() if output_dir is not None else None
+    )
+    if resolved_output_dir is None and local_runtime is not None:
+        local = load_local_runtime(local_runtime)
+        if local.scratch_dir:
+            resolved_output_dir = Path(local.scratch_dir).expanduser().resolve()
+    return config, resolved_output_dir
 
 
 def _apply_local_runtime(
@@ -199,9 +208,6 @@ def _apply_local_runtime(
         return
 
     runtime.values.update(local.values)
-    if local.scratch_dir and config.output_dir is None:
-        config.output_dir = Path(local.scratch_dir).expanduser().resolve()
-
     if local.knowop.host and isinstance(
         runtime.knowop,
         KnowOpRuntime.Config,
@@ -258,10 +264,15 @@ def _apply_native_target_paths(
         target.revision = revision
 
 
-def _run(config: Evaluation.Config, *, run_id: str | None) -> RunReceipt:
+def _run(
+    config: Evaluation.Config,
+    *,
+    run_id: str | None,
+    output_dir: Path | None,
+) -> RunReceipt:
     """Run a configured evaluation and return its factual receipt."""
     eval_run = config.make()
-    return eval_run.run(run_id=run_id)
+    return eval_run.run(run_id=run_id, output_dir=output_dir)
 
 
 __all__ = ["main", "run_factory"]

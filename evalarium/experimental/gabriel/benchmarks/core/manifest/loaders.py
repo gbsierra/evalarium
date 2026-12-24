@@ -18,7 +18,6 @@ from treekle import ABSENT, Absent, MutablePlainTree, PlainTree, from_plain, jso
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
     BenchmarkCase,
     BenchmarkCategory,
-    BenchmarkDefinition,
     BenchmarkSplit,
     CaseManifest,
     CaseSource,
@@ -26,6 +25,7 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
     PanelDefinition,
     PanelRecipe,
     ProvenanceEntry,
+    ResolvedBenchmark,
     SubstrateReference,
     SuiteDefinition,
 )
@@ -34,7 +34,6 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
 if TYPE_CHECKING:
     from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
         Benchmark,
-        Panel,
     )
 
 
@@ -104,7 +103,7 @@ def read_manifest(path: Path) -> tuple[Path, Manifest]:
 
 def load_benchmark(
     path: Path,
-) -> BenchmarkDefinition:  # pragma: no cover -- manifest/file-loading boundary.
+) -> ResolvedBenchmark:  # pragma: no cover -- manifest/file-loading boundary.
     """Load a ``rekursiv.benchmark.v1`` manifest.
 
     The resolved benchmark is interpreted through the canonical
@@ -157,7 +156,7 @@ def load_benchmark(
         if spec.provenance_manifest
         else ()
     )
-    return BenchmarkDefinition(
+    return ResolvedBenchmark(
         name=spec.name,
         objective=spec.objective,
         repo=spec.repo,
@@ -179,74 +178,37 @@ def load_benchmark(
 
 def load_benchmark_from_config(
     topic: Benchmark,
-) -> BenchmarkDefinition:  # pragma: no cover -- manifest/file-loading boundary.
-    """Materialize a Configgle topic composition from factual manifests.
+) -> ResolvedBenchmark:  # pragma: no cover -- manifest/file-loading boundary.
+    """Resolve a Configgle benchmark recipe against its factual manifest.
 
-    Configgle owns which categories and panels participate in a topic. The
-    panel, category, and provenance facts remain treekle-loaded data, and every
-    benchmark family composes and validates through this one adapter.
+    Configgle owns adapter bindings. Identity, categories, panels, suites,
+    provenance, and acquisition remain treekle-loaded facts. The returned
+    ``ResolvedBenchmark`` is the execution-ready resolved model; it is not
+    another Configgle authoring object.
 
     Args:
       topic: The Configgle topic to materialize.
 
     Returns:
-      benchmark: The composed benchmark.
+      benchmark: The factual benchmark named by the recipe.
 
     Raises:
-      ValueError: If the topic, a category, or a panel is incomplete, or a
-      configured name disagrees with its factual manifest. ``Benchmark``
-        already rejects an empty name or repo.
+      ValueError: If the recipe declares no facts path, or a panel binding
+        names a panel the facts do not declare.
 
     """
-    if not topic.categories:
-        raise ValueError(f"benchmark topic {topic.name!r} declares no categories")
-    categories: list[BenchmarkCategory] = []
-    panels: list[PanelDefinition] = []
-    for category in topic.categories:
-        if category.manifest is None:
-            raise ValueError(
-                f"benchmark category {category.name!r} must declare a factual manifest",
-            )
-        factual_category = load_category_manifest(Path(category.manifest))
-        if factual_category.name != category.name:
-            raise ValueError(
-                f"configured category {category.name!r} does not match factual "
-                f"category {factual_category.name!r}",
-            )
-        selected = [
-            _topic_panel(panel, category=category.name)
-            for panel in category.panels
-        ]
-        if not selected:
-            raise ValueError(f"benchmark category {category.name!r} selects no panels")
-        categories.append(
-            BenchmarkCategory(
-                name=category.name,
-                objective=category.objective,
-                panels=tuple(selected),
-                provenance_refs=factual_category.provenance_refs,
-                metadata=factual_category.metadata,
-            ),
+    if topic.facts is None:
+        raise ValueError("benchmark must declare a factual manifest")
+    definition = load_benchmark(Path(topic.facts))
+    known = {panel.identity for panel in definition.panels} | {
+        panel.name for panel in definition.panels
+    }
+    unknown = sorted(name for name in topic.panels if name not in known)
+    if unknown:
+        raise ValueError(
+            "benchmark binds unknown panels: " + ", ".join(unknown),
         )
-        panels.extend(selected)
-    provenance = (
-        load_provenance_manifest(Path(topic.provenance_manifest))
-        if topic.provenance_manifest is not None
-        else ()
-    )
-    return BenchmarkDefinition(
-        name=topic.name,
-        objective=topic.objective,
-        repo=topic.repo,
-        topic=topic.name,
-        version=topic.version,
-        status=topic.status,
-        acquisition=None if topic.acquisition is None else str(topic.acquisition),
-        panels=tuple(panels),
-        suites=(),
-        categories=tuple(categories),
-        provenance=provenance,
-    )
+    return definition
 
 
 def load_provenance_manifest(path: Path) -> tuple[ProvenanceEntry, ...]:
@@ -408,20 +370,6 @@ def load_case_manifest(path: Path) -> CaseManifest:
         granularity=spec.granularity,
         provenance_refs=spec.provenance_refs,
     )
-
-
-def _topic_panel(panel: Panel, *, category: str) -> PanelDefinition:
-    if panel.manifest is None:
-        raise ValueError(
-            f"benchmark panel {category}/{panel.name} must declare a factual manifest",
-        )
-    factual = load_panel_manifest(Path(panel.manifest), category=category)
-    if factual.name != panel.name:
-        raise ValueError(
-            f"configured panel {panel.name!r} does not match factual "
-            f"panel {factual.name!r}",
-        )
-    return factual
 
 
 def _panel_from_data(

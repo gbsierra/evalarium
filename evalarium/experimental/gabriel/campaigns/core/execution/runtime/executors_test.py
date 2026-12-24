@@ -30,9 +30,6 @@ from evalarium.experimental.gabriel.campaigns.core.execution.runtime.preflight i
     DeploymentPreflightError,
 )
 from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
-from evalarium.experimental.gabriel.evals.core.definition.treatments import (
-    TreatmentSpec,
-)
 from evalarium.experimental.gabriel.shared.runtime import (
     KnowOpRuntime,
     NativeRuntimeTarget,
@@ -51,28 +48,20 @@ def _evaluation(
     config = Evaluation.Config()
     config.name = "eval"
     config.objective = "Measure."
-    benchmark = Benchmark.Config()
-    benchmark.name = "c"
-    benchmark.repo = "test"
-    benchmark.objective = "Measure."
-    config.benchmarks["c"] = benchmark
-    treatment = TreatmentSpec.Config()
-    treatment.name = "arm"
-    treatment.description = "The arm."
-    treatment.target_name = target_name
-    config.treatments = [treatment]
+    config.benchmarks["c"] = Benchmark.Config()
+    config.target_name = target_name
     if campaign is not None:
         config.campaigns["campaign"] = campaign
     if runtime is not None:
         config.runtime = runtime
-    config.output_dir = tmp_path / "out"
-    return config.make()
+    evaluation = config.make()
+    evaluation.output_dir = tmp_path / "out"
+    return evaluation
 
 
 def _campaign() -> Campaign.Config:
     config = Campaign.Config()
     config.name = "camp"
-    config.description = "d"
     return config
 
 
@@ -143,8 +132,8 @@ def test_knowop_submission_is_off_by_default(tmp_path: Path) -> None:
 
     assert executor.config == config
     assert (result.status, result.run_id) == ("dry_run", "r")
-    assert set(result.diagnostics) == {"note", "treatment"}
-    assert result.diagnostics["treatment"] == "arm"
+    assert set(result.diagnostics) == {"note", "evaluation"}
+    assert result.diagnostics["evaluation"] == "eval"
 
 
 def _target(tmp_path: Path) -> TrackinizerTarget.Config:
@@ -219,7 +208,7 @@ def test_a_managed_remote_session_runs_against_its_target(
 
     result = executor.execute(evaluation, run_id=run_id, plan=plan)
 
-    run_dir = tmp_path / "out/eval/arm" / run_id
+    run_dir = tmp_path / "out/eval/eval" / run_id
     assert (result.status, result.run_id) == ("complete", run_id)
     assert result.native_revisions == {"knowop": "r"}
     assert result.native_ids == {"knowop_session": "s-1"}
@@ -260,7 +249,7 @@ def test_a_managed_remote_session_runs_against_its_target(
     assert (spec.time_limit, spec.timeout_seconds) == ("60", 65.0)
     assert spec.sagent_args == ("--x",)
     assert spec.trax == Path("trax")
-    assert spec.session_name == "camp-arm-run-1234"
+    assert spec.session_name == "camp-eval-run-1234"
     assert spec.initial_prompt == "go"
     assert "- KnowOp host: h" in spec.system_prompt
     assert "Authoritative session environment" not in spec.system_prompt
@@ -344,7 +333,7 @@ def test_a_session_without_an_id_failed(
 
     assert (result.status, result.run_id) == ("failed", "r")
     assert result.failure_reason == "KnowOp completed without returning a session id"
-    assert result.artifacts == {"log": str(tmp_path / "out/eval/arm/r/knowop.log")}
+    assert result.artifacts == {"log": str(tmp_path / "out/eval/eval/r/knowop.log")}
 
 
 def _knowop_runtime(**fields: object) -> RuntimeBinding.Config:

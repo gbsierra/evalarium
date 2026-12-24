@@ -4,15 +4,15 @@ from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
     CandidateManifest,
 )
 from evalarium.experimental.gabriel.evals.core.evidence.runs import (
+    EvaluationExecution,
     EvaluationRun,
-    TreatmentRun,
     aggregate_status,
 )
 
 
 __all__ = [
     "CandidateManifest",
+    "EvaluationExecution",
     "EvaluationRun",
-    "TreatmentRun",
     "aggregate_status",
 ]

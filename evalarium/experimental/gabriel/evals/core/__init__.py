@@ -2,13 +2,11 @@
 
 from evalarium.experimental.gabriel.evals.core.definition import (
     IntegrationBinding,
-    TreatmentFactor,
-    TreatmentSpec,
 )
 from evalarium.experimental.gabriel.evals.core.evidence import (
     CandidateManifest,
+    EvaluationExecution,
     EvaluationRun,
-    TreatmentRun,
     aggregate_status,
 )
 from evalarium.experimental.gabriel.evals.core.execution import (
@@ -19,7 +17,7 @@ from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
     CampaignBenchmarkPipelineExecutor,
     CollectorProtocol,
     Evaluation,
-    EvaluationProtocolRunner,
+    EvaluationRunner,
     ExecutorProtocol,
     NoOpExecutor,
     PassthroughCollector,
@@ -37,16 +35,14 @@ __all__ = [
     "CollectorProtocol",
     "Evaluation",
     "EvaluationComparison",
-    "EvaluationProtocolRunner",
+    "EvaluationRunner",
     "EvaluationRun",
     "ExecutionPlan",
     "ExecutorProtocol",
     "IntegrationBinding",
     "NoOpExecutor",
     "PassthroughCollector",
-    "TreatmentFactor",
-    "TreatmentRun",
-    "TreatmentSpec",
+    "EvaluationExecution",
     "aggregate_status",
     "build_comparison",
 ]

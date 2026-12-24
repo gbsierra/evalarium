@@ -9,7 +9,7 @@ import pytest
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
     BenchmarkCase,
     BenchmarkCategory,
-    BenchmarkDefinition,
+    ResolvedBenchmark,
     BenchmarkSplit,
     CaseManifest,
     CaseSource,
@@ -251,15 +251,15 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "selection keys must not",
     ),
     (
-        lambda: BenchmarkDefinition(name=" ", objective="o"),
+        lambda: ResolvedBenchmark(name=" ", objective="o"),
         "benchmark name and objective",
     ),
     (
-        lambda: BenchmarkDefinition(name="b", objective=" "),
+        lambda: ResolvedBenchmark(name="b", objective=" "),
         "benchmark name and objective",
     ),
     (
-        lambda: BenchmarkDefinition(
+        lambda: ResolvedBenchmark(
             name="b",
             objective="o",
             repo="r",
@@ -267,7 +267,7 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "declared together",
     ),
     (
-        lambda: BenchmarkDefinition(
+        lambda: ResolvedBenchmark(
             name="b",
             objective="o",
             repo=" ",
@@ -276,7 +276,7 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "repo and topic must not be empty",
     ),
     (
-        lambda: BenchmarkDefinition(
+        lambda: ResolvedBenchmark(
             name="b",
             objective="o",
             repo="r",
@@ -285,7 +285,7 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "repo and topic must not be empty",
     ),
     (
-        lambda: BenchmarkDefinition(
+        lambda: ResolvedBenchmark(
             name="b",
             objective="o",
             schema="v2",
@@ -293,7 +293,7 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "unsupported benchmark schema: v2",
     ),
     (
-        lambda: BenchmarkDefinition(
+        lambda: ResolvedBenchmark(
             name="b",
             objective="o",
             aggregation=" ",
@@ -301,7 +301,7 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "aggregation must not",
     ),
     (
-        lambda: BenchmarkDefinition(
+        lambda: ResolvedBenchmark(
             name="b",
             objective="o",
             panels=(
@@ -312,7 +312,7 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "benchmark panel names must be unique",
     ),
     (
-        lambda: BenchmarkDefinition(
+        lambda: ResolvedBenchmark(
             name="b",
             objective="o",
             suites=(SuiteDefinition(name="s"), SuiteDefinition(name="s")),
@@ -320,7 +320,7 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "benchmark suite names must be unique",
     ),
     (
-        lambda: BenchmarkDefinition(
+        lambda: ResolvedBenchmark(
             name="b",
             objective="o",
             categories=(
@@ -331,7 +331,7 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "category names must be unique",
     ),
     (
-        lambda: BenchmarkDefinition(
+        lambda: ResolvedBenchmark(
             name="b",
             objective="o",
             provenance=(_entry("x"), _entry("x")),
@@ -354,7 +354,7 @@ def test_each_record_rejects_its_invalid_fields(
 
 
 def _citing(panel: PanelDefinition, *, category_refs: tuple[str, ...] = ()) -> None:
-    _ = BenchmarkDefinition(
+    _ = ResolvedBenchmark(
         name="b",
         objective="o",
         panels=(panel,),
@@ -412,7 +412,7 @@ def test_a_benchmark_whose_references_all_resolve_builds() -> None:
         provenance_refs=("known",),
         recipe=PanelRecipe(name="r", inputs=("known",)),
     )
-    benchmark = BenchmarkDefinition(
+    benchmark = ResolvedBenchmark(
         name="b",
         objective="o",
         repo="r",
@@ -422,7 +422,7 @@ def test_a_benchmark_whose_references_all_resolve_builds() -> None:
     )
 
     assert [p.identity for p in benchmark.panels] == ["c/p", "q"]
-    assert BenchmarkDefinition(
+    assert ResolvedBenchmark(
         name="b",
         objective="o",
         panels=(PanelDefinition(name="p", objective="o"),),

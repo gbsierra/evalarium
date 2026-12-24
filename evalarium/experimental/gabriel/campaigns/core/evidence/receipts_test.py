@@ -18,12 +18,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _receipt(run_id: str = "r1", treatment: str | None = "t") -> RunReceipt:
+def _receipt(run_id: str = "r1", eval_id: str | None = "eval") -> RunReceipt:
     return RunReceipt(
         campaign_id="c",
         run_id=run_id,
         status="complete",
-        treatment=treatment,
+        eval_id=eval_id,
         native_revisions={"priml": "abc"},
         metrics={"score": 1.5},
     )
@@ -55,18 +55,17 @@ def test_a_receipt_serializes_every_field() -> None:
         "status": "complete",
         "native_revisions": {"priml": "abc"},
         "input_digests": {},
-        "treatment": "t",
         "native_ids": {},
         "artifacts": {},
         "metrics": {"score": 1.5},
         "failure_reason": None,
-        "eval_id": None,
+        "eval_id": "eval",
         "provenance": {},
     }
 
 
 def test_written_receipts_load_back(tmp_path: Path) -> None:
-    first, second = _receipt("r1"), _receipt("r2", treatment=None)
+    first, second = _receipt("r1"), _receipt("r2", eval_id=None)
     first.write(tmp_path / "z.json")
     second.write(tmp_path / "y.json")
     (tmp_path / "other.json").write_text(json.dumps({"schema": "x"}))
@@ -94,15 +93,15 @@ def test_a_missing_directory_has_no_receipts(tmp_path: Path) -> None:
     assert load_receipts(tmp_path / "absent") == ()
 
 
-def test_merging_keeps_the_latest_per_treatment_and_run() -> None:
+def test_merging_keeps_the_latest_per_evaluation_and_run() -> None:
     old, other, new = _receipt("r1"), _receipt("r2"), _receipt("r1")
     new_with_status = RunReceipt(
         campaign_id=new.campaign_id,
         run_id=new.run_id,
         status="failed",
-        treatment=new.treatment,
+        eval_id=new.eval_id,
     )
-    untreated = _receipt("r1", treatment=None)
+    untreated = _receipt("r1", eval_id=None)
 
     merged = merge_receipts([old, other], [new_with_status, untreated])
 

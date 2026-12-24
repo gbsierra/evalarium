@@ -2,7 +2,6 @@
 
 from evalarium.experimental.gabriel.benchmarks.core.definition import (
     Benchmark,
-    Category,
     Panel,
 )
 from evalarium.experimental.gabriel.benchmarks.core.execution import (
@@ -24,7 +23,6 @@ from evalarium.experimental.gabriel.benchmarks.core.execution import (
 from evalarium.experimental.gabriel.benchmarks.core.manifest import (
     BenchmarkCase,
     BenchmarkCategory,
-    BenchmarkDefinition,
     BenchmarkSplit,
     CaseManifest,
     CaseSource,
@@ -32,6 +30,7 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest import (
     PanelDefinition,
     PanelRecipe,
     ProvenanceEntry,
+    ResolvedBenchmark,
     SubstrateReference,
     SuiteDefinition,
     load_benchmark,
@@ -53,7 +52,6 @@ __all__ = [
     "BenchmarkCase",
     "BenchmarkCaseProvider",
     "BenchmarkCategory",
-    "BenchmarkDefinition",
     "BenchmarkEvaluator",
     "BenchmarkExecutionResult",
     "BenchmarkExecutor",
@@ -63,7 +61,6 @@ __all__ = [
     "CaseEvaluationResult",
     "CaseManifest",
     "CaseSource",
-    "Category",
     "ManifestCaseProvider",
     "MetricDefinition",
     "Panel",
@@ -72,6 +69,7 @@ __all__ = [
     "PanelReport",
     "ProvenanceEntry",
     "ProvenanceRecord",
+    "ResolvedBenchmark",
     "SubstrateReference",
     "SuiteDefinition",
     "build_benchmark_report",

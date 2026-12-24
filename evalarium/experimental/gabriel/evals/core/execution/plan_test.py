@@ -28,7 +28,8 @@ def test_a_plan_defaults_its_optional_provenance() -> None:
     plan = _plan()
 
     assert plan.input_digests == {}
-    assert plan.treatment_overrides == ()
+    assert plan.candidate == {}
+    assert plan.integrations == {}
     assert plan.base_config_sha256 is None
     assert plan.resolved_config_sha256 is None
 

@@ -9,7 +9,7 @@ import pytest
 from evalarium.experimental.gabriel.benchmarks.core import (
     BenchmarkCase,
     BenchmarkCategory,
-    BenchmarkDefinition,
+    ResolvedBenchmark,
     BenchmarkExecutionResult,
     BenchmarkSplit,
     CaseEvaluationResult,
@@ -35,9 +35,8 @@ from evalarium.experimental.gabriel.campaigns.core.evidence import InputRef, Run
 from evalarium.experimental.gabriel.campaigns.core.evidence.references import (
     FactoryReference,
 )
-from evalarium.experimental.gabriel.evals.core import IntegrationBinding, TreatmentSpec
+from evalarium.experimental.gabriel.evals.core import IntegrationBinding
 from evalarium.experimental.gabriel.evals.core.reporting.comparison import (
-    ComparedEvaluation,
     build_comparison,
 )
 from evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.profile import (
@@ -55,7 +54,7 @@ def test_factory_reference_requires_importable_reference_shape() -> None:
 
 
 def test_benchmark_can_be_holistic() -> None:
-    benchmark = BenchmarkDefinition(
+    benchmark = ResolvedBenchmark(
         name="research-capability",
         objective="measure research capability",
         panels=(
@@ -158,7 +157,7 @@ def test_panel_rejects_non_list_case_manifest_references(tmp_path: Path) -> None
 
 
 def test_benchmark_report_exposes_expected_and_observed_case_counts() -> None:
-    benchmark = BenchmarkDefinition(
+    benchmark = ResolvedBenchmark(
         name="report-test",
         objective="test reporting",
         panels=(PanelDefinition(name="panel", objective="test"),),
@@ -185,8 +184,8 @@ def test_benchmark_report_exposes_expected_and_observed_case_counts() -> None:
 
 def test_eval_can_combine_campaign_benchmark_and_inputs() -> None:
     evaluation = SimpleNamespace(
-        name="substrate-treatment",
-        objective="compare two campaign treatments",
+        name="substrate-comparison",
+        objective="compare two complete evaluations",
         campaign="campaigns/example",
         benchmark="research-capability",
         inputs=(
@@ -196,26 +195,22 @@ def test_eval_can_combine_campaign_benchmark_and_inputs() -> None:
                 source="inputs/craftax/v1",
             ),
         ),
-        treatments=(
-            SimpleNamespace(name="baseline"),
-            SimpleNamespace(name="candidate"),
-        ),
     )
     report = build_comparison(
-        cast(ComparedEvaluation, evaluation),
+        (SimpleNamespace(name="baseline"), SimpleNamespace(name="candidate")),
         (
             RunReceipt(
-                campaign_id="substrate-treatment",
+                campaign_id="substrate-comparison",
                 run_id="a",
                 status="complete",
-                treatment="baseline",
+                eval_id="baseline",
                 metrics={"score": 2},
             ),
             RunReceipt(
-                campaign_id="substrate-treatment",
+                campaign_id="substrate-comparison",
                 run_id="b",
                 status="complete",
-                treatment="candidate",
+                eval_id="candidate",
                 metrics={"score": 3},
             ),
         ),
@@ -225,17 +220,11 @@ def test_eval_can_combine_campaign_benchmark_and_inputs() -> None:
     assert report.winner == "candidate"
 
 
-def test_treatment_and_prompts_are_configgle_factories() -> None:
-
-    treatment = TreatmentSpec.Config()
-    treatment.name = "bounded"
-    treatment.description = "Bounded arm"
+def test_integration_and_prompts_are_configgle_factories() -> None:
     integration = IntegrationBinding.Config()
     integration.name = "trackinizer.systemone"
-    treatment.integrations = [integration]
-    built = treatment.make()
-    assert built.name == "bounded"
-    assert built.integrations[0].name == "trackinizer.systemone"
+    built = integration.make()
+    assert built.name == "trackinizer.systemone"
 
     shared = research_swarm_v1().make()
     systemone = systemone_aircopbench_v1().make()
@@ -514,7 +503,7 @@ def test_benchmark_runner_is_adapter_driven_and_reports_valid_cases() -> None:
             BenchmarkCase(case_id="case-2", panel="retrieval"),
         ),
     )
-    definition = BenchmarkDefinition(
+    definition = ResolvedBenchmark(
         name="fixture-benchmark",
         objective="test the reusable benchmark boundary",
         panels=(panel,),
@@ -537,7 +526,7 @@ def test_benchmark_runner_preserves_missing_adapter_as_invalid_case() -> None:
         objective="retrieve evidence",
         cases=(BenchmarkCase(case_id="case-1", panel="retrieval"),),
     )
-    definition = BenchmarkDefinition(
+    definition = ResolvedBenchmark(
         name="incomplete-benchmark",
         objective="show explicit unavailability",
         panels=(panel,),
@@ -560,7 +549,7 @@ def test_benchmark_runner_uses_qualified_panel_identity_and_reports_provenance()
         provenance_refs=("source-a",),
         cases=(BenchmarkCase(case_id="case-1", panel="shared-name"),),
     )
-    definition = BenchmarkDefinition(
+    definition = ResolvedBenchmark(
         name="qualified-benchmark",
         objective="test qualified panel ownership",
         panels=(panel,),
@@ -596,7 +585,7 @@ def test_benchmark_runner_uses_lazy_case_provider() -> None:
         objective="retrieve evidence",
         case_manifests=("cases.json",),
     )
-    definition = BenchmarkDefinition(
+    definition = ResolvedBenchmark(
         name="provider-benchmark",
         objective="materialize cases at execution time",
         panels=(panel,),
@@ -620,7 +609,7 @@ def test_benchmark_runner_uses_lazy_case_provider() -> None:
 
 
 def test_benchmark_identity_requires_repo_and_topic_pair() -> None:
-    definition = BenchmarkDefinition(
+    definition = ResolvedBenchmark(
         name="trackinizer-memory",
         objective="test identity",
         repo="trackinizer",
@@ -631,7 +620,7 @@ def test_benchmark_identity_requires_repo_and_topic_pair() -> None:
     assert definition.topic == "long_horizon_memory"
 
     with pytest.raises(ValueError, match="repo and topic"):
-        BenchmarkDefinition(
+        ResolvedBenchmark(
             name="incomplete-identity",
             objective="test identity",
             repo="trackinizer",

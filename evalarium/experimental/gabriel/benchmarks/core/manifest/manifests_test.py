@@ -14,7 +14,7 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.manifests import (
     validate_case_lineage,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    BenchmarkDefinition,
+    ResolvedBenchmark,
     CaseManifest,
     PanelDefinition,
 )
@@ -65,8 +65,8 @@ def _provenance(root: Path, *ids: str) -> None:
     )
 
 
-def _benchmark(*panels: PanelDefinition) -> BenchmarkDefinition:
-    return BenchmarkDefinition(
+def _benchmark(*panels: PanelDefinition) -> ResolvedBenchmark:
+    return ResolvedBenchmark(
         name="b",
         objective="o",
         panels=panels,

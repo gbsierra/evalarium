@@ -18,22 +18,21 @@ class _Arm:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Evaluation:
     name: str = "eval"
-    treatments: tuple[_Arm, ...] = (_Arm(name="a"), _Arm(name="b"))
 
 
-def _receipt(treatment: str, score: object) -> RunReceipt:
+def _receipt(evaluation: str, score: object) -> RunReceipt:
     return RunReceipt(
         campaign_id="c",
-        run_id=f"{treatment}-{score}",
+        run_id=f"{evaluation}-{score}",
         status="complete",
-        treatment=treatment,
+        eval_id=evaluation,
         metrics={"score": score},  # type: ignore[dict-item]
     )
 
 
 def test_scalar_comparison_requires_an_explicit_metric_policy() -> None:
     report = build_comparison(
-        _Evaluation(),
+        (_Arm(name="a"), _Arm(name="b")),
         [_receipt("a", 1.0), _receipt("a", 3.0), _receipt("b", 5.0)],
         metric="score",
         higher_is_better=True,
@@ -45,7 +44,7 @@ def test_scalar_comparison_requires_an_explicit_metric_policy() -> None:
 
 def test_scalar_comparison_can_use_lower_is_better() -> None:
     report = build_comparison(
-        _Evaluation(),
+        (_Arm(name="a"), _Arm(name="b")),
         [_receipt("a", 1.0), _receipt("b", 2.0)],
         metric="score",
         higher_is_better=False,
@@ -56,7 +55,7 @@ def test_scalar_comparison_can_use_lower_is_better() -> None:
 
 def test_non_finite_values_are_not_observations() -> None:
     report = build_comparison(
-        _Evaluation(),
+        (_Arm(name="a"), _Arm(name="b")),
         [_receipt("a", math.inf), _receipt("b", 2.0)],
         metric="score",
         higher_is_better=True,

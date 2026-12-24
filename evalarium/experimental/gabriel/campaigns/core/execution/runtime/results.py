@@ -63,7 +63,6 @@ class ExecutionResult:
         *,
         campaign_id: str,
         evaluation_id: str,
-        treatment: str,
         run_id: str,
     ) -> RunReceipt:
         """Finalize this execution outcome into a standard receipt.
@@ -71,7 +70,6 @@ class ExecutionResult:
         Args:
           campaign_id: The campaign run.
           evaluation_id: The evaluation run.
-          treatment: The treatment arm.
           run_id: The run.
 
         Returns:
@@ -85,7 +83,6 @@ class ExecutionResult:
             campaign_id=campaign_id,
             run_id=run_id,
             status=self.status,
-            treatment=treatment,
             eval_id=evaluation_id,
             native_revisions=self.native_revisions,
             input_digests=self.input_digests,

@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from configgle import Fig
+from configgle import Fig, Makeable
 
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.session import (
     KnowOpHostConnection,
@@ -82,6 +82,12 @@ class KnowOpNativeExecutor:
         cwd: Path | None = None
         """Optional local working directory for KnowOp launcher."""
 
+        lifecycle_phases: tuple[str, ...] = ()
+        """Target lifecycle phases requested around native execution."""
+
+        lifecycle_factory: Makeable[object] | None = None
+        """Optional lifecycle implementation for the selected target."""
+
     def __init__(self, config: Config) -> None:
         self.config = config
         self.dry_run = config.dry_run
@@ -91,6 +97,17 @@ class KnowOpNativeExecutor:
         self.initial_prompt = config.initial_prompt
         self.sagent_args = tuple(config.sagent_args)
         self.cwd = config.cwd
+        self.lifecycle_phases = config.lifecycle_phases
+        self.lifecycle_factory = config.lifecycle_factory
+
+    def lifecycle_for(self, eval_run: Evaluation) -> TrackinizerLifecycleAdapter | None:
+        """Build the lifecycle for the evaluation's selected native target."""
+        target = eval_run.selected_target
+        if self.lifecycle_factory is not None:
+            return self.lifecycle_factory.make()
+        if target is None:
+            return None
+        return build_trackinizer_lifecycle(target)
 
     def execute(
         self,
@@ -121,7 +138,7 @@ class KnowOpNativeExecutor:
                     "note": (
                         "KnowOp submission disabled; set executor.dry_run=false to execute native work."  # pragma: no mutate[diagnostic-text] -- The note is for people.
                     ),
-                    "treatment": eval_run.treatment.name,
+                    "evaluation": eval_run.name,
                 },
                 run_id=run_id,
             )
@@ -249,7 +266,7 @@ class KnowOpNativeExecutor:
                     initial_prompt=self.initial_prompt,
                     session_name=(
                         f"{eval_run.primary_campaign.name if eval_run.primary_campaign is not None else eval_run.name}"
-                        f"-{eval_run.treatment.name}-{run_id[:8]}"
+                        f"-{eval_run.name}-{run_id[:8]}"
                     ),
                     trax=Path(trax) if trax else None,
                     time_limit=_time_limit(native_time_limit),

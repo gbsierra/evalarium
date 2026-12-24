@@ -21,7 +21,7 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     PanelExecutor,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    BenchmarkDefinition,
+    ResolvedBenchmark,
 )
 from evalarium.experimental.gabriel.benchmarks.core.reporting.reports import (
     BenchmarkReport,
@@ -43,13 +43,13 @@ if TYPE_CHECKING:
 class BenchmarkRun:
     """Case results and aggregate report from one benchmark invocation."""
 
-    definition: BenchmarkDefinition
+    definition: ResolvedBenchmark
     results: tuple[CaseEvaluationResult, ...]
     report: BenchmarkReport
 
 
 def run_benchmark(
-    definition: BenchmarkDefinition,
+    definition: ResolvedBenchmark,
     *,
     executors: Mapping[str, PanelExecutor],
     evaluators: Mapping[str, PanelEvaluator],
@@ -115,7 +115,7 @@ def run_benchmark(
 
 
 def _run_panel(
-    definition: BenchmarkDefinition,
+    definition: ResolvedBenchmark,
     panel: PanelDefinition,
     cases: tuple[BenchmarkCase, ...],
     *,
@@ -222,7 +222,7 @@ def _with_panel_identity(
 
 
 def _failed_result(
-    definition: BenchmarkDefinition,
+    definition: ResolvedBenchmark,
     panel: PanelDefinition,
     case: BenchmarkCase,
     reason: str,
@@ -242,7 +242,7 @@ def _failed_result(
 
 
 def _unavailable_result(
-    definition: BenchmarkDefinition,
+    definition: ResolvedBenchmark,
     panel: PanelDefinition,
     case: BenchmarkCase,
     reason: str,

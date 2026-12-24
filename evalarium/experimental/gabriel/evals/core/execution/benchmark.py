@@ -22,8 +22,8 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
     load_benchmark_from_config,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    BenchmarkDefinition,
     PanelDefinition,
+    ResolvedBenchmark,
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
     ExecutionResult,
@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 class _Composed:
     """A benchmark and the panel adapters its topic composition injects."""
 
-    definition: BenchmarkDefinition
+    definition: ResolvedBenchmark
     executors: dict[str, PanelExecutor] = field(
         default_factory=dict[str, PanelExecutor],
     )
@@ -232,8 +232,7 @@ class BenchmarkRunExecutor:
             executors={**composed.executors, **self.executors},
             evaluators={**composed.evaluators, **self.evaluators},
             candidate={
-                **eval_run.treatment.changes,
-                "treatment_factors": eval_run.treatment.factor_values(),
+                **eval_run.candidate,
                 **self.candidate,
                 **candidate,
             },
@@ -262,13 +261,13 @@ class BenchmarkRunExecutor:
 
     def _compose(self, benchmark: Benchmark) -> _Composed:
         """Resolve one Configgle benchmark into factual panels and adapters."""
-        if not benchmark.categories:
-            raise ValueError("evaluation benchmark must define at least one category")
+        if benchmark.facts is None:
+            raise ValueError("evaluation benchmark must declare a factual manifest")
         return _topic(benchmark)
 
     def _selected_panels(
         self,
-        definition: BenchmarkDefinition,
+        definition: ResolvedBenchmark,
     ) -> tuple[PanelDefinition, ...]:
         """Return the panels selected by the evaluation."""
         selected = definition.panels
@@ -287,6 +286,7 @@ class BenchmarkRunExecutor:
             )
         return selected
 
+
 def _within(
     panels: tuple[PanelDefinition, ...],
     allowed: tuple[str, ...],
@@ -302,15 +302,13 @@ def _within(
 def _topic(topic: Benchmark) -> _Composed:
     """Load a benchmark with the panel adapters it injects."""
     composed = _Composed(definition=load_benchmark_from_config(topic))
-    for category in topic.categories:
-        for panel in category.panels:
-            identity = f"{category.name}/{panel.name}"
-            if panel.executor is not None:
-                composed.executors[identity] = panel.executor
-            if panel.evaluator is not None:
-                composed.evaluators[identity] = panel.evaluator
-            if panel.case_provider is not None:
-                composed.case_providers[identity] = panel.case_provider
+    for identity, panel in topic.panels.items():
+        if panel.executor is not None:
+            composed.executors[identity] = panel.executor
+        if panel.evaluator is not None:
+            composed.evaluators[identity] = panel.evaluator
+        if panel.case_provider is not None:
+            composed.case_providers[identity] = panel.case_provider
     return composed
 
 

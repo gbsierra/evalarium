@@ -383,7 +383,7 @@ class PanelDefinition:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class BenchmarkDefinition:
+class ResolvedBenchmark:
     """A resolved benchmark in the canonical Repo/Topic/Category/Panel model."""
 
     name: str
@@ -524,7 +524,7 @@ class ScorerReference:
 __all__ = [
     "BenchmarkCase",
     "BenchmarkCategory",
-    "BenchmarkDefinition",
+    "ResolvedBenchmark",
     "BenchmarkSplit",
     "CaseManifest",
     "CaseSource",

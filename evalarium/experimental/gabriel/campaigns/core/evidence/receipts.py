@@ -32,7 +32,6 @@ class RunReceipt:
     status: str
     native_revisions: Mapping[str, str] = field(default_factory=dict[str, str])
     input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
-    treatment: str | None = None
     native_ids: Mapping[str, str] = field(default_factory=dict[str, str])
     artifacts: PlainRecord = field(default_factory=dict[str, PlainTree])
     metrics: PlainRecord = field(default_factory=dict[str, PlainTree])
@@ -62,7 +61,6 @@ class RunReceipt:
             "status": self.status,
             "native_revisions": dict(self.native_revisions),
             "input_digests": dict(self.input_digests),
-            "treatment": self.treatment,
             "native_ids": dict(self.native_ids),
             "artifacts": dict(self.artifacts),
             "metrics": dict(self.metrics),
@@ -138,16 +136,16 @@ def merge_receipts(*groups: Iterable[RunReceipt]) -> tuple[RunReceipt, ...]:
 
     Args:
       *groups: Receipt groups; a later receipt replaces an earlier one with the
-        same treatment and run id.
+        same evaluation and run id.
 
     Returns:
-      receipts: One receipt per treatment and run id, in first-seen order.
+      receipts: One receipt per evaluation and run id, in first-seen order.
 
     """
     merged: dict[tuple[str | None, str], RunReceipt] = {}
     for group in groups:
         for receipt in group:
-            merged[(receipt.treatment, receipt.run_id)] = receipt
+            merged[(receipt.eval_id, receipt.run_id)] = receipt
     return tuple(merged.values())
 
 

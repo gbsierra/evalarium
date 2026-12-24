@@ -51,12 +51,11 @@ benchmarks/<repo>/<topic>/
 `sagent`, or `trackinizer`). `topic` is the holistic measurement program.
 Every active benchmark definition declares both identities.
 
-The executable/composable version of this hierarchy is defined by
-`definition/benchmark.py`: `Benchmark.Config` composes `Category.Config`,
-which composes `Panel.Config`. The repository owner is the `repo` field on
-`Benchmark.Config`; it is not a separate Configgle object. The JSON manifests
-(`facts.json`) beside those configs remain factual data, not a second executable
-configuration system.
+The factual hierarchy lives in `facts.json` and is loaded into
+`ResolvedBenchmark`. `definition/benchmark.py` is the Configgle binding:
+`Benchmark.Config` names that factual manifest and injects panel adapters.
+The repository owner is the `repo` field on the factual benchmark, not a
+Configgle field.
 
 Benchmark packages use the following ownership hierarchy:
 
@@ -72,11 +71,10 @@ Repo
             └── provenance references
 ```
 
-`definition/` contains only `Benchmark.Config`, `Category.Config`, and
-`Panel.Config`. These are the Configgle definitions used for composition and
-A/B variation. The `manifest/` package loads factual manifests into resolved
-`BenchmarkDefinition`, `BenchmarkCategory`, `PanelDefinition`, and
-`BenchmarkCase` objects.
+`definition/` contains only `Benchmark.Config` and `Panel.Config`. These are
+the Configgle definitions used for adapter binding and A/B variation. The
+`manifest/` package loads factual manifests into resolved `ResolvedBenchmark`,
+`BenchmarkCategory`, `PanelDefinition`, and `BenchmarkCase` objects.
 
 `PanelDefinition` describes a measurement surface; it does not own or
 reimplement the native runner. `SubstrateReference` identifies the source
@@ -90,12 +88,11 @@ Configgle-injected `BenchmarkCaseProvider` materializes cases lazily from the
 owning benchmark's data source at run time. Core never assumes that a large
 dataset is embedded in the definition.
 
-`Panel.Config` may also inject the panel executor, evaluator, and case provider.
+`Panel.Config` injects the panel executor, evaluator, and case provider.
 The evaluation bridge discovers those bindings from the Configgle benchmark
-composition and uses
-the explicit evaluation-level bindings only as overrides. Benchmark packages
-therefore own their native adapters without requiring every eval to duplicate
-the adapter registry.
+recipe and uses the explicit evaluation-level bindings only as overrides.
+Benchmark packages therefore own their native adapters without requiring every
+eval to duplicate the adapter registry.
 
 Adapters may be case-level (`execute`/`evaluate`) or panel-batch-level
 (`execute_panel`/`evaluate_panel`). The batch form is intentional: native

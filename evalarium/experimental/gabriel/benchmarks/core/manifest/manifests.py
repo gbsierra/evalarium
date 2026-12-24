@@ -15,11 +15,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-        BenchmarkDefinition,
+        ResolvedBenchmark,
     )
 
 
-def validate_case_lineage(benchmark_path: Path, benchmark: BenchmarkDefinition) -> None:
+def validate_case_lineage(benchmark_path: Path, benchmark: ResolvedBenchmark) -> None:
     """Ensure every declared case-manifest provenance reference resolves.
 
     Args:

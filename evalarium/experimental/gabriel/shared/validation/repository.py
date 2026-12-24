@@ -32,7 +32,6 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest import (
 )
 from evalarium.experimental.gabriel.evals.core import (
     Evaluation,
-    EvaluationProtocolRunner,
 )
 
 
@@ -258,15 +257,11 @@ def _validate_factory_module(
         name = f"{module_name}.{attr}"
         try:
             config: object = factory()
-            if not isinstance(config, Makeable):
+            configs = config if isinstance(config, tuple) else (config,)
+            if not configs or not all(isinstance(item, Makeable) for item in configs):
                 continue
-            config.make()
-            if (
-                kind.startswith("eval_config")
-                and attr == "protocol"
-                and isinstance(config, Evaluation.Config)
-            ):
-                EvaluationProtocolRunner.validate_controls(config)
+            for item in configs:
+                item.make()
         except Exception as error:  # noqa: BLE001 -- Any factory error is a finding.
             found.append(_invalid(kind, name, path, error))
             continue

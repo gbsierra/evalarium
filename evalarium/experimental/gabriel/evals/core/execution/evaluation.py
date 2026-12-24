@@ -6,18 +6,15 @@ from __future__ import annotations
 from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING
 
 import hashlib
 import inspect
 import uuid
 
-from configgle import Fig, Makeable, apply_overrides, traverse
+from configgle import Fig, Makeable
 from treekle import PlainTree, from_plain, to_plain
 
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.capabilities import (
-    LIFECYCLE_PHASES,
-)
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.lifecycle import (
     run_target_phases,
 )
@@ -31,16 +28,18 @@ from evalarium.experimental.gabriel.evals.core.definition.evaluation import (
     Evaluation as EvaluationDefinition,
     config_digest,
 )
-from evalarium.experimental.gabriel.evals.core.definition.treatments import (
-    TreatmentSpec,
-)
 from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
     CandidateManifest,
 )
 from evalarium.experimental.gabriel.evals.core.evidence.runs import (
+    EvaluationExecution,
     EvaluationRun,
-    TreatmentRun,
     aggregate_status,
+)
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    CandidateExecutorProtocol,
+    CollectorProtocol,
+    ExecutorProtocol,
 )
 from evalarium.experimental.gabriel.evals.core.execution.plan import ExecutionPlan
 from evalarium.experimental.gabriel.lib.files import sha256
@@ -66,126 +65,6 @@ def _prompt_parts(prompt: Prompt | None) -> list[tuple[Path, str]]:
     if prompt is None:
         return []
     return [(block.path, block.separator_before) for block in prompt.blocks]
-
-
-def validate_controls(config: Evaluation.Config) -> None:
-    """Reject treatment differences that are not declared as overrides."""
-    base = config.finalized()
-    treatments = [
-        treatment
-        for treatment in tuple(base.treatments)
-        if isinstance(treatment, TreatmentSpec.Config)
-    ]
-    if len(treatments) < 2:
-        return
-    snapshots: list[tuple[str, dict[str, PlainTree]]] = []
-    for treatment in treatments:
-        arm = Evaluation.for_treatment(config, treatment.name)
-        snapshots.append(
-            (
-                treatment.name,
-                _plain_paths(
-                    from_plain(to_plain(arm.config), dict[str, PlainTree]),
-                ),
-            ),
-        )
-    reference_name, reference = snapshots[0]
-    for treatment_name, snapshot in snapshots[1:]:
-        overrides = tuple(
-            override.partition("=")[0]
-            for treatment in treatments
-            if treatment.name in {reference_name, treatment_name}
-            for override in treatment.overrides
-        )
-        undeclared = sorted(
-            path
-            for path in set(reference) | set(snapshot)
-            if reference.get(path) != snapshot.get(path)
-            and not _allowed_difference(path, overrides)
-        )
-        if undeclared:
-            raise ValueError(
-                "treatments differ outside declared overrides: "
-                f"{reference_name} vs {treatment_name}: "
-                + ", ".join(undeclared),
-            )
-
-
-@runtime_checkable
-class ExecutorProtocol(Protocol):
-    """Injectable execution backend invoked by ``Evaluation.run()``."""
-
-    def execute(
-        self,
-        eval_run: Evaluation,
-        *,
-        run_id: str,
-        plan: ExecutionPlan | None = None,
-    ) -> ExecutionResult:
-        """Execute an evaluation run.
-
-        Args:
-          eval_run: The evaluation.
-          run_id: The run.
-          plan: The prepared plan; the executor prepares one when not given.
-
-        Returns:
-          result: The normalized execution result.
-
-        """
-        ...
-
-
-@runtime_checkable
-class CandidateExecutorProtocol(ExecutorProtocol, Protocol):
-    """An executor that can run against a campaign's candidate output."""
-
-    def execute_with_candidate(
-        self,
-        eval_run: Evaluation,
-        *,
-        run_id: str,
-        plan: ExecutionPlan,
-        candidate: Mapping[str, PlainTree],
-    ) -> ExecutionResult:
-        """Execute against the candidate a campaign produced.
-
-        Args:
-          eval_run: The evaluation.
-          run_id: The run.
-          plan: The prepared plan.
-          candidate: The campaign's candidate context.
-
-        Returns:
-          result: The normalized execution result.
-
-        """
-        ...
-
-
-@runtime_checkable
-class CollectorProtocol(Protocol):
-    """Injectable result collector invoked after execution."""
-
-    def collect(
-        self,
-        eval_run: Evaluation,
-        *,
-        execution: ExecutionResult,
-        run_id: str,
-    ) -> ExecutionResult:
-        """Collect metrics and artifacts for an execution.
-
-        Args:
-          eval_run: The evaluation.
-          execution: The executor's result.
-          run_id: The run.
-
-        Returns:
-          result: The normalized result.
-
-        """
-        ...
 
 
 class NoOpExecutor:
@@ -223,7 +102,7 @@ class NoOpExecutor:
         del plan
         return ExecutionResult(
             status=self.status,
-            diagnostics={"note": self.note, "treatment": eval_run.treatment.name},
+            diagnostics={"note": self.note, "evaluation": eval_run.name},
             run_id=run_id,
         )
 
@@ -487,23 +366,15 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         self,
         config: Config,
         *,
-        treatment_name: str | None = None,
         base_config_sha256: str | None = None,
+        output_dir: Path | None = None,
     ) -> None:
         # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         if not config.name.strip() or not config.objective.strip():
             raise ValueError("eval name and objective must not be empty")
-        if config.repetitions < 1:
-            raise ValueError("eval repetitions must be positive")
-        unknown = [
-            phase for phase in config.lifecycle_phases if phase not in LIFECYCLE_PHASES
-        ]
-        if unknown:
-            raise ValueError("unsupported lifecycle phases: " + ", ".join(unknown))
         # pragma: no mutate end
-        # A direct evaluation has no treatment overlay, so its resolved
-        # definition is also the base definition. ``for_treatment`` supplies
-        # the original protocol digest when constructing an overlaid arm.
+        # Each evaluation is already a complete, independently reproducible
+        # definition. A/B comparison is performed across complete configs.
         self.base_config_sha256 = base_config_sha256 or config_digest(config)
         self.config = config
         self.resolved_config_sha256 = config_digest(config)
@@ -519,59 +390,34 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             raise ValueError(
                 "eval must compose at least one campaign or benchmark",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
-        self.treatments, self.treatment = _select_treatment(config, treatment_name)
-        self.treatment_overrides = self.treatment.overrides
-        self.repetitions = config.repetitions
         self.runtime = config.runtime.make()
-        self.sagent = self.treatment.sagent or self.runtime.sagent
+        self.sagent = self.runtime.sagent
         self.budget = config.budget.make()
-        self.executor = (
-            config.executor.make()
-            if config.executor is not None
-            else NoOpExecutor.Config().make()
-        )
+        self.candidate = dict(config.candidate)
+        self.integrations = tuple(item.make() for item in config.integrations)
+        self.executor = config.executor.make() if config.executor is not None else None
         self.collector = (
             config.collector.make()
             if config.collector is not None
             else PassthroughCollector.Config().make()
         )
-        self.lifecycle = (
-            config.lifecycle.make() if config.lifecycle is not None else None
+        self.target_name = config.target_name
+        lifecycle_for = getattr(self.executor, "lifecycle_for", None)
+        self.lifecycle = lifecycle_for(self) if callable(lifecycle_for) else None
+        self.lifecycle_phases = tuple(
+            getattr(self.executor, "lifecycle_phases", ())
         )
-        self.lifecycle_phases = config.lifecycle_phases
         self.prompt = config.prompt.make() if config.prompt is not None else None
-        self.output_dir = config.output_dir
+        self.output_dir = output_dir
         if (
-            self.treatment.target_name is not None
+            self.target_name is not None
             and self.runtime.targets
-            and self.treatment.target_name not in self.runtime.targets
+            and self.target_name not in self.runtime.targets
         ):
             raise ValueError(
-                f"treatment {self.treatment.name!r} selects unknown target "
-                f"{self.treatment.target_name!r}",
+                f"evaluation {self.name!r} selects unknown target "
+                f"{self.target_name!r}",
             )
-
-    @classmethod
-    def for_treatment(
-        cls,
-        config: Config,
-        treatment_name: str,
-    ) -> Evaluation:
-        """Resolve one treatment without adding execution state to Config."""
-        base = config.copy_tree()
-        base_config_sha256 = config_digest(base)
-        arm = config.copy_tree()
-        selected = _select_treatment(arm, treatment_name)[1]
-        if selected.overrides:
-            apply_overrides(arm, list(selected.overrides))
-        for match in traverse(arm, Fig, recurse=True):
-            object.__setattr__(match.config, "_finalized", False)
-        arm.finalize()
-        return cls(
-            arm,
-            treatment_name=treatment_name,
-            base_config_sha256=base_config_sha256,
-        )
 
     @classmethod
     def config_digest(cls, config: Evaluation.Config) -> str:
@@ -586,16 +432,16 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
 
     @property
     def selected_target(self) -> TrackinizerTarget | None:
-        """The Trackinizer target selected by this treatment, if any."""
-        if self.treatment.target_name is None:
+        """The Trackinizer target selected by this evaluation, if any."""
+        if self.target_name is None:
             return None
-        return self.runtime.targets.get(self.treatment.target_name)
+        return self.runtime.targets.get(self.target_name)
 
     def render_prompt(self) -> tuple[str, tuple[str, ...], str | None]:
         """Compose the ordered prompt sources and hash them.
 
-        The campaign prompt comes first, then the evaluation and treatment
-        prompts; a missing file is skipped.
+        The campaign prompt comes first, then the evaluation prompt; a missing
+        file is skipped.
 
         Returns:
           rendered: The composed prompt.
@@ -608,7 +454,6 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             parts.extend(_prompt_parts(campaign.prompt))
         if self.prompt is not None:
             parts.extend(_prompt_parts(self.prompt))
-        parts.extend(_prompt_parts(self.treatment.prompt))
         chunks: list[str] = []
         sources: list[str] = []
         for path, separator in parts:
@@ -646,7 +491,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         return digests
 
     def declared_skill_paths(self) -> tuple[Path, ...]:
-        """Return campaign and evaluation skill files, deduplicated.
+        """Return campaign skill files, deduplicated.
 
         Returns:
           paths: The skill files, in declaration order.
@@ -654,8 +499,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         """
         paths: list[Path] = []
         for campaign in self.campaigns.values():
-            paths.extend(campaign.config.skills)
-        paths.extend(self.config.skills)
+            paths.extend(campaign.skills)
         return tuple(dict.fromkeys(paths))
 
     def compute_skill_digests(self) -> dict[str, str]:
@@ -676,6 +520,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         *,
         run_id: str,
         native_revisions: Mapping[str, str] | None = None,
+        output_dir: Path | None = None,
     ) -> ExecutionPlan:
         """Build the plan shared by the lifecycle, integrations, and executor.
 
@@ -685,7 +530,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
 
         Returns:
           plan: The rendered prompt, digests, environments, and limits; each
-            treatment integration may add session variables.
+            integration may add session variables.
 
         """
         rendered_prompt, prompt_sources, prompt_sha256 = self.render_prompt()
@@ -696,9 +541,9 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         plan = ExecutionPlan(
             campaigns=self.campaigns,
             run_id=run_id,
-            output_dir=(self.output_dir or Path(".runs"))
+            output_dir=(output_dir or self.output_dir or Path(".runs"))
             / self.name
-            / self.treatment.name
+            / self.name
             / run_id,
             rendered_prompt=rendered_prompt,
             prompt_sources=prompt_sources,
@@ -715,28 +560,42 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             runtime_values=dict(self.runtime.values),
             selected_target=self.selected_target,
             input_digests=self.compute_input_digests(),
-            treatment_overrides=self.treatment_overrides,
-            treatment_factors={
-                factor.name: factor.value for factor in self.treatment.factors
-            },
-            treatment_integrations={
+            candidate=self.candidate,
+            integrations={
                 integration.name: dict(integration.settings)
-                for integration in self.treatment.integrations
+                for integration in self.integrations
             },
             base_config_sha256=self.base_config_sha256,
             resolved_config_sha256=self.resolved_config_sha256,
         )
         session_env = dict(plan.session_env)
-        for integration in self.treatment.integrations:
+        for integration in self.integrations:
             if integration.session_env_builder is not None:
                 session_env.update(integration.session_env_builder(plan))
         return replace(plan, session_env=session_env)
 
-    def run(self, *, run_id: str | None = None) -> RunReceipt:
+    @classmethod
+    def validate(
+        cls,
+        config: Config,
+        *,
+        output_dir: Path | None = None,
+    ) -> ExecutionPlan:
+        """Validate one complete evaluation and prepare its plan."""
+        base = config.finalized()
+        evaluation = cls(base, output_dir=output_dir)
+        return evaluation.prepare_plan(run_id=f"validate-{evaluation.name}")
+
+    def run(
+        self,
+        *,
+        run_id: str | None = None,
+        output_dir: Path | None = None,
+    ) -> RunReceipt:
         """Execute the configured arm and emit a standard receipt.
 
         Args:
-          run_id: The run; generated from the treatment when not given.
+          run_id: The run; generated from the evaluation when not given.
 
         Returns:
           receipt: The run's outcome, its provenance holding the config,
@@ -744,7 +603,12 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             the output directory when one is set.
 
         """
-        resolved_run_id = run_id or f"{self.treatment.name}-{uuid.uuid4().hex[:8]}"
+        if self.executor is None:
+            raise ValueError(
+                "evaluation.run() requires an executor; use Evaluation.validate() "
+                "to inspect a configuration without executing it",
+            )
+        resolved_run_id = run_id or f"{self.name}-{uuid.uuid4().hex[:8]}"
         native_revisions: dict[str, str] = {}
         if self.runtime.require_native_runtimes and self.runtime.native_runtimes:
             validate_native_runtimes(self.runtime.native_runtimes)
@@ -752,11 +616,13 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
                 name: runtime.revision
                 for name, runtime in self.runtime.native_runtimes.items()
             }
+        effective_output_dir = output_dir or self.output_dir
         plan = self.prepare_plan(
             run_id=resolved_run_id,
             native_revisions=native_revisions,
+            output_dir=effective_output_dir,
         )
-        for integration in self.treatment.integrations:
+        for integration in self.integrations:
             if integration.preflight_check is not None:
                 integration.preflight_check(plan)
         pre = tuple(
@@ -792,13 +658,11 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         ).to_receipt(
             campaign_id=(self.primary_campaign.name if self.primary_campaign else self.name),
             evaluation_id=self.name,
-            treatment=self.treatment.name,
             run_id=resolved_run_id,
         )
         provenance: dict[str, PlainTree] = {
             **receipt.provenance,
             "config": from_plain(to_plain(self.config), dict[str, PlainTree]),
-            "treatment_overrides": list(plan.treatment_overrides),
             "base_config_sha256": plan.base_config_sha256,
             "resolved_config_sha256": plan.resolved_config_sha256,
         }
@@ -827,158 +691,82 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             input_digests={**plan.input_digests, **receipt.input_digests},
             provenance=provenance,
         )
-        if self.output_dir is not None:
-            final_receipt.write(self.output_dir / f"{resolved_run_id}.json")
+        if effective_output_dir is not None:
+            effective_output_dir.mkdir(parents=True, exist_ok=True)
+            final_receipt.write(effective_output_dir / f"{resolved_run_id}.json")
         return final_receipt
 
 
-def _select_treatment(
-    config: Evaluation.Config,
-    treatment_name: str | None = None,
-) -> tuple[tuple[TreatmentSpec, ...], TreatmentSpec]:
-    """Return the declared treatments and the one this invocation runs."""
-    declared = tuple(item.make() for item in config.treatments)
-    names = {treatment.name for treatment in declared}
-    if len(names) != len(declared):
-        raise ValueError(
-            "evaluation treatment names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-        )
-    if not declared:
-        raise ValueError(
-            "evaluation requires a treatment arm",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-        )
-    if treatment_name is not None:
-        if treatment_name not in names:
-            raise ValueError(
-                f"selected treatment {treatment_name!r} is not declared",
-            )
-        return declared, next(
-            t for t in declared if t.name == treatment_name
-        )
-    return declared, declared[0]
+class EvaluationRunner:
+    """Execute complete evaluations and aggregate their independent receipts.
 
-
-class EvaluationProtocolRunner:
-    """Execute every declared treatment from one evaluation protocol.
-
-    Each arm receives a fresh copy of the protocol, applies only its own typed
-    treatment overlays before finalizing, and emits an independent receipt. This runner
-    owns arm expansion; campaign and benchmark executors remain unchanged.
+    A/B comparison is represented by ordinary experiment comparison: callers
+    provide one complete config per evaluation. This runner only sequences
+    those configs and repetitions; it does not synthesize hidden arms.
     """
-
-    @classmethod
-    def validate_controls(cls, config: Evaluation.Config) -> None:
-        """Validate that treatment differences are explicitly declared."""
-        validate_controls(config)
 
     @classmethod
     def run(
         cls,
-        config: Evaluation.Config,
+        configs: Sequence[Makeable[Evaluation.Config]],
         *,
-        run_id_prefix: str | None = None,
-    ) -> tuple[RunReceipt, ...]:
-        """Resolve and execute all protocol treatments in declaration order.
-
-        Args:
-          config: The protocol.
-          run_id_prefix: Each run's id prefix; the evaluation's name by default.
-
-        Returns:
-          receipts: One receipt per treatment.
-
-        """
-        cls.validate_controls(config)
-        base = config.finalized()
-        names = [
-            treatment.name
-            for treatment in tuple(base.treatments)
-            if isinstance(treatment, TreatmentSpec.Config)
-        ]
-        prefix = run_id_prefix or base.name
-        receipts: list[RunReceipt] = []
-        for name in names:
-            receipts.append(
-                Evaluation.for_treatment(config, name).run(run_id=f"{prefix}-{name}")
-            )
-        return tuple(receipts)
-
-    @classmethod
-    def run_matrix(  # pragma: no cover -- live campaign matrix orchestration boundary.
-        cls,
-        config: Evaluation.Config,
-        *,
-        run_id_prefix: str | None = None,
+        run_id_prefix: str = "evaluation",
+        repetitions: int = 1,
+        output_dir: Path | None = None,
     ) -> EvaluationRun:
-        """Execute treatments and repetitions as one aggregate evaluation.
-
-        ``run`` retains the upstream one-receipt-per-treatment API. This
-        explicit matrix entry point preserves the local repetition-aware
-        orchestration without changing that existing contract.
-
-        Args:
-          cls: Evaluation configuration class.
-          config: Evaluation configuration to execute.
-          run_id_prefix: Optional prefix for child run identifiers.
-
-        Returns:
-          run: Aggregate evaluation run record.
-
-        """
-        cls.validate_controls(config)
-        base = config.finalized()
-        declared, _invoked = _select_treatment(base)
-        treatment_names = tuple(item.name for item in declared)
-        prefix = run_id_prefix or base.name
-        treatment_runs: list[TreatmentRun] = []
-        for treatment_name in treatment_names:
-            for repetition in range(1, base.repetitions + 1):
-                child_run_id = f"{prefix}-{treatment_name}-r{repetition}"
+        """Execute each complete config and return one aggregate result."""
+        if repetitions < 1:
+            raise ValueError("repetitions must be positive")
+        resolved = tuple(config.finalized() for config in configs)
+        names = tuple(config.name for config in resolved)
+        if len(set(names)) != len(names):
+            raise ValueError("evaluation names must be unique")
+        executions: list[EvaluationExecution] = []
+        for config in resolved:
+            evaluation = Evaluation(config, output_dir=output_dir)
+            for repetition in range(1, repetitions + 1):
+                child_run_id = f"{run_id_prefix}-{evaluation.name}-r{repetition}"
                 receipt_ref = (
-                    str(base.output_dir / f"{child_run_id}.json")
-                    if base.output_dir is not None
+                    str(output_dir / f"{child_run_id}.json")
+                    if output_dir is not None
                     else None
                 )
                 try:
-                    receipt = Evaluation.for_treatment(
-                        config,
-                        treatment_name,
-                    ).run(run_id=child_run_id)
+                    receipt = evaluation.run(run_id=child_run_id)
                 except Exception as error:  # noqa: BLE001 -- Preserve partial batch state.
-                    treatment_runs.append(
-                        TreatmentRun(
-                            evaluation_run_id=prefix,
+                    executions.append(
+                        EvaluationExecution(
+                            evaluation_run_id=run_id_prefix,
                             run_id=child_run_id,
-                            treatment=treatment_name,
+                            evaluation=evaluation.name,
                             repetition=repetition,
                             status="failed",
                             receipt_ref=receipt_ref,
                             failure_reason=str(error),
                         ),
                     )
-                    continue
-                treatment_runs.append(
-                    TreatmentRun(
-                        evaluation_run_id=prefix,
-                        run_id=child_run_id,
-                        treatment=treatment_name,
-                        repetition=repetition,
-                        status=receipt.status,
-                        receipt=receipt,
-                        receipt_ref=receipt_ref,
-                        failure_reason=receipt.failure_reason,
-                    ),
-                )
+                else:
+                    executions.append(
+                        EvaluationExecution(
+                            evaluation_run_id=run_id_prefix,
+                            run_id=child_run_id,
+                            evaluation=evaluation.name,
+                            repetition=repetition,
+                            status=receipt.status,
+                            receipt=receipt,
+                            receipt_ref=receipt_ref,
+                            failure_reason=receipt.failure_reason,
+                        ),
+                    )
         result = EvaluationRun(
-            evaluation=base.name,
-            run_id=prefix,
-            status=aggregate_status(treatment_runs),
-            treatment_runs=tuple(treatment_runs),
-            config_sha256=Evaluation.config_digest(base),
+            evaluation=run_id_prefix,
+            run_id=run_id_prefix,
+            status=aggregate_status(executions),
+            executions=tuple(executions),
         )
-        if base.output_dir is not None:
-            base.output_dir.mkdir(parents=True, exist_ok=True)
-            result.write(base.output_dir / f"{prefix}.evaluation.json")
+        if output_dir is not None:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            result.write(output_dir / f"{run_id_prefix}.evaluation.json")
         return result
 
 
@@ -1019,9 +807,8 @@ __all__ = [
     "CandidateExecutorProtocol",
     "CollectorProtocol",
     "Evaluation",
-    "EvaluationProtocolRunner",
+    "EvaluationRunner",
     "ExecutorProtocol",
     "NoOpExecutor",
     "PassthroughCollector",
-    "validate_controls",
 ]

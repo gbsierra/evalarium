@@ -8,7 +8,7 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     CaseEvaluationResult,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    BenchmarkDefinition,
+    ResolvedBenchmark,
     PanelDefinition,
 )
 from evalarium.experimental.gabriel.benchmarks.core.reporting.reports import (
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-_DEFINITION = BenchmarkDefinition(
+_DEFINITION = ResolvedBenchmark(
     name="bench",
     objective="o",
     panels=(PanelDefinition(name="p", objective="o", provenance_refs=("r",)),),

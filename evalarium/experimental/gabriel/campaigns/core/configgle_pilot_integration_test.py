@@ -22,7 +22,6 @@ from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results imp
 )
 from evalarium.experimental.gabriel.evals.core import (
     Evaluation,
-    TreatmentSpec,
 )
 from evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments import (
     baseline,
@@ -57,7 +56,7 @@ class FakeExecutor:
         return ExecutionResult(
             status="completed",
             metrics={"primary_score": self.score},
-            native_ids={"target": eval_run.treatment.target_name or ""},
+            native_ids={"target": eval_run.selected_target.name if eval_run.selected_target else ""},
         )
 
 
@@ -85,10 +84,10 @@ def test_budget_finalize_normalizes_duration_strings() -> None:
     assert cfg2.finalized().max_duration_seconds == 90.0
 
 
-def test_udiff_highlights_treatment_delta_only() -> None:
+def test_udiff_highlights_evaluation_delta_only() -> None:
     diff = baseline().udiff(systemone(), mode="fields")
     assert "systemone" in diff
-    assert "treatment.name" in diff or "treatment" in diff
+    assert "candidate" in diff or "name" in diff
 
 
 def test_treekle_roundtrip_preserves_types_paths_and_callables() -> None:
@@ -134,12 +133,9 @@ def test_injectable_executor_emits_standard_receipt(tmp_path: Path) -> None:
     cfg.executor = cast(Any, FakeExecutor.Config())
     assert isinstance(cfg.executor, FakeExecutor.Config)
     cfg.executor.score = 0.88
-    cfg.output_dir = tmp_path
-
-    receipt = cfg.make().run(run_id="sys1-test-1")
+    receipt = cfg.make().run(run_id="sys1-test-1", output_dir=tmp_path)
     assert receipt.status == "completed"
-    assert receipt.eval_id == "systemone-aircopbench"
-    assert receipt.treatment == "systemone"
+    assert receipt.eval_id == "systemone-aircopbench-systemone"
     assert receipt.metrics["primary_score"] == 0.88
     assert "sagent_model" not in receipt.provenance
     assert "config" in receipt.provenance
@@ -151,8 +147,7 @@ def test_injectable_executor_emits_standard_receipt(tmp_path: Path) -> None:
 
 def test_invalid_target_selection_raises_in_init() -> None:
     cfg = baseline()
-    assert isinstance(cfg.treatments[0], TreatmentSpec.Config)
-    cfg.treatments[0].target_name = "does-not-exist"
+    cfg.target_name = "does-not-exist"
     with pytest.raises(ValueError, match="unknown target"):
         cfg.make()
 

@@ -78,24 +78,13 @@ __all__ = [
 _PROTOCOL = """
 from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import Benchmark
 from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.definition.treatments import TreatmentSpec
 
 
 def protocol():
     config = Evaluation.Config()
     config.name = "e"
     config.objective = "o"
-    benchmark = Benchmark.Config()
-    benchmark.name = "c"
-    benchmark.repo = "test"
-    benchmark.objective = "Measure."
-    config.benchmarks["c"] = benchmark
-    for name in ("a", "b"):
-        arm = TreatmentSpec.Config()
-        arm.name = name
-        arm.description = name
-        config.treatments.append(arm)
-    config.controls["{control}"] = 1
+    config.benchmarks["c"] = Benchmark.Config()
     return config
 
 
@@ -206,43 +195,6 @@ def test_factories_are_built_and_reported(package: tuple[str, Path]) -> None:
     }
     assert {item.valid for item in results if item.status == "active"} == {True}
     assert {item.valid for item in results if item.status == "invalid"} == {False}
-
-
-def test_only_a_protocol_has_its_arm_controls_checked(
-    package: tuple[str, Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    name, root = package
-    protocol = _PROTOCOL.replace("{control}", "c") + "\n\nunchecked = protocol\n"
-    _module(root, "evals/e/experiments.py", protocol)
-    _module(root, "evals/f/experiments.py", _GOOD)
-    checked: list[str] = []
-
-    def validate_controls(config: object) -> None:
-        checked.append(type(config).__qualname__)
-        raise ValueError("arms differ")
-
-    monkeypatch.setattr(
-        "evalarium.experimental.gabriel.shared.validation.repository.EvaluationProtocolRunner.validate_controls",
-        validate_controls,
-    )
-
-    results = validate_configgle_factories(name)
-
-    assert checked == ["Evaluation.Config"]
-    assert _results(results, root) == {
-        "evals.e.experiments.protocol": (
-            "eval_config",
-            "arms differ",
-            "evals/e/experiments.py",
-        ),
-        "evals.e.experiments.unchecked": (
-            "eval_config",
-            "active",
-            "evals/e/experiments.py",
-        ),
-        "evals.f.experiments.good": ("eval_config", "active", "evals/f/experiments.py"),
-    }
 
 
 def test_benchmark_manifests_are_loaded(package: tuple[str, Path]) -> None:

@@ -153,8 +153,7 @@ def test_load_local_runtime_safe_treekle(tmp_path: Path) -> None:
 
 def test_campaign_eval_renders_prompt_and_hashes_inputs(tmp_path: Path) -> None:
     cfg = sys1_exp.systemone()
-    cfg.output_dir = tmp_path
-    receipt = cfg.make().run(run_id="parity-1")
+    receipt = cfg.make().run(run_id="parity-1", output_dir=tmp_path)
     assert "prompt_sha256" in receipt.provenance
     prompt_sha256 = receipt.provenance["prompt_sha256"]
     prompt_sources = receipt.provenance["prompt_sources"]
@@ -197,16 +196,15 @@ class FakeLifecycle:
 def test_campaign_eval_runs_injected_lifecycle_phases_in_order(tmp_path: Path) -> None:
     _LIFECYCLE_EVENTS.clear()
     cfg = sys1_exp.baseline()
-    cfg.output_dir = tmp_path
-    cfg.lifecycle = FakeLifecycle.Config()
-    cfg.lifecycle_phases = (
+    cfg.executor.lifecycle_factory = FakeLifecycle.Config()
+    cfg.executor.lifecycle_phases = (
         "preflight",
         "prepare",
         "restore",
         "inspect",
         "collect_artifacts",
     )
-    cfg.make().run(run_id="lifecycle-1")
+    cfg.make().run(run_id="lifecycle-1", output_dir=tmp_path)
     assert _LIFECYCLE_EVENTS == [
         "preflight",
         "prepare",

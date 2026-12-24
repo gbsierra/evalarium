@@ -1,18 +1,14 @@
-"""Configgle definitions for evaluations and treatment arms."""
+"""Configgle definitions for complete evaluations and native integrations."""
 
 from evalarium.experimental.gabriel.evals.core.definition.evaluation import (
     Evaluation,
 )
-from evalarium.experimental.gabriel.evals.core.definition.treatments import (
+from evalarium.experimental.gabriel.evals.core.definition.integrations import (
     IntegrationBinding,
-    TreatmentFactor,
-    TreatmentSpec,
 )
 
 
 __all__ = [
     "Evaluation",
     "IntegrationBinding",
-    "TreatmentFactor",
-    "TreatmentSpec",
 ]

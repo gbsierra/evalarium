@@ -18,7 +18,7 @@ if TYPE_CHECKING:
         CaseEvaluationResult,
     )
     from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-        BenchmarkDefinition,
+        ResolvedBenchmark,
     )
 
 
@@ -100,7 +100,7 @@ class BenchmarkReport:
 
 
 def build_benchmark_report(
-    definition: BenchmarkDefinition,
+    definition: ResolvedBenchmark,
     results: Iterable[CaseEvaluationResult],
     *,
     expected_cases: Iterable[str] = (),

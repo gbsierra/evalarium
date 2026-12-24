@@ -43,11 +43,10 @@ class ExecutionPlan:
     runtime_values: Mapping[str, str] = field(default_factory=dict[str, str])
     selected_target: TrackinizerTarget | None
     input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
-    treatment_overrides: tuple[str, ...] = ()
-    treatment_factors: Mapping[str, PlainTree] = field(
+    candidate: Mapping[str, PlainTree] = field(
         default_factory=dict[str, PlainTree],
     )
-    treatment_integrations: Mapping[str, Mapping[str, PlainTree]] = field(
+    integrations: Mapping[str, Mapping[str, PlainTree]] = field(
         default_factory=dict[str, Mapping[str, PlainTree]],
     )
     base_config_sha256: str | None = None

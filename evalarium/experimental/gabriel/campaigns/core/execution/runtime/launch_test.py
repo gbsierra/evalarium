@@ -18,9 +18,7 @@ from evalarium.experimental.gabriel.campaigns.core.execution.runtime.launch impo
     run_factory,
 )
 from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
-from evalarium.experimental.gabriel.evals.core.definition.treatments import (
-    TreatmentSpec,
-)
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import NoOpExecutor
 from evalarium.experimental.gabriel.shared.runtime import (
     KnowOpRuntime,
     RuntimeBinding,
@@ -39,15 +37,8 @@ def evaluation() -> Evaluation.Config:
     config = Evaluation.Config()
     config.name = "eval"
     config.objective = "Measure."
-    benchmark = Benchmark.Config()
-    benchmark.name = "c"
-    benchmark.repo = "test"
-    benchmark.objective = "Measure."
-    config.benchmarks["c"] = benchmark
-    treatment = TreatmentSpec.Config()
-    treatment.name = "arm"
-    treatment.description = "The arm."
-    config.treatments = [treatment]
+    config.benchmarks["c"] = Benchmark.Config()
+    config.executor = NoOpExecutor.Config()
     return config
 
 
@@ -93,10 +84,10 @@ def test_a_factory_runs_and_reports(tmp_path: Path) -> None:
         run_id="r",
     )
 
-    assert (receipt.status, receipt.run_id, receipt.treatment) == (
+    assert (receipt.status, receipt.run_id, receipt.eval_id) == (
         "dry_run",
         "r",
-        "arm",
+        "eval",
     )
     written = json_loads((tmp_path / "r.json").read_text(), dict[str, PlainTree])
     assert written["run_id"] == "r"
@@ -207,7 +198,6 @@ def test_a_factory_does_not_interpret_earlier_runs(tmp_path: Path) -> None:
             campaign_id="eval",
             eval_id="eval",
             run_id=run_id,
-            treatment="arm",
             status="complete",
             metrics={"primary_score": score},
         ).write(tmp_path / f"{name}.json")
@@ -234,7 +224,7 @@ def test_the_cli_runs_a_factory(
     )
 
     assert status == 0
-    assert capsys.readouterr().out == "dry_run: eval=eval treatment=arm run_id=r\n"
+    assert capsys.readouterr().out == "dry_run: eval=eval run_id=r\n"
     written = json_loads((tmp_path / "r.json").read_text(), dict[str, PlainTree])
     provenance = written["provenance"]
     assert isinstance(provenance, dict)

@@ -18,7 +18,7 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.manifests import (
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
     BenchmarkCase,
     BenchmarkCategory,
-    BenchmarkDefinition,
+    ResolvedBenchmark,
     BenchmarkSplit,
     CaseManifest,
     CaseSource,
@@ -39,7 +39,7 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.splits import (
 
 
 __all__ = [
-    "BenchmarkCase", "BenchmarkCategory", "BenchmarkDefinition",
+    "BenchmarkCase", "BenchmarkCategory", "ResolvedBenchmark",
     "BenchmarkSplit", "CaseManifest", "CaseSource", "MetricDefinition",
     "PanelDefinition", "PanelRecipe", "ProvenanceEntry", "ScorerReference",
     "SubstrateReference", "SuiteDefinition", "allocate_suites",
