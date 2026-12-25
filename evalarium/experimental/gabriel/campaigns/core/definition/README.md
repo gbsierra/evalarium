@@ -23,14 +23,10 @@ finalization.
 It names the campaign and points to its prompts, skills, inputs, and artifact
 policy.
 
-`prompts.py` defines `PromptBlock` and `Prompt`.
+`Campaign.Config.prompt` uses the generic `Prompt` type from
+[`../../../shared/prompts/definition/`](../../../shared/prompts/definition/).
 
-Blocks are small prompt files. A profile composes them into one prompt.
-
-`problem.py` defines the research objective and candidate boundary used by an
-evaluation.
-
-Runtime settings live in the shared [`shared/runtime/`](../../../shared/runtime/) package.
+Runtime settings live in the shared [`shared/runtime/definition/`](../../../shared/runtime/definition/) package.
 They are separate because they are used by evaluations and launchers as well as
 campaigns.
 
@@ -40,8 +36,6 @@ Each definition has a nearby test file:
 
 ```text
 campaign.py       → campaign_test.py
-prompts.py        → prompts_test.py
-problem.py        → problem_test.py
 ```
 
 The tests describe the rules that each definition must enforce.
@@ -55,4 +49,5 @@ configured.
 
 Read [`../execution/`](../execution/) to see how the definition is run.
 
-Read [`../evidence/`](../evidence/) to see how the result is recorded.
+Read [`../evidence/`](../evidence/) to see the local control receipt. Scientific
+history is recorded by Sagent in Trackinizer.

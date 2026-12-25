@@ -1,5 +1,4 @@
 from pathlib import Path
-from types import SimpleNamespace
 from typing import cast
 
 import json
@@ -9,7 +8,6 @@ import pytest
 from evalarium.experimental.gabriel.benchmarks.core import (
     BenchmarkCase,
     BenchmarkCategory,
-    ResolvedBenchmark,
     BenchmarkExecutionResult,
     BenchmarkSplit,
     CaseEvaluationResult,
@@ -19,6 +17,7 @@ from evalarium.experimental.gabriel.benchmarks.core import (
     PanelDefinition,
     PanelRecipe,
     ProvenanceEntry,
+    ResolvedBenchmark,
     SubstrateReference,
     build_benchmark_report,
     load_benchmark,
@@ -31,26 +30,17 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     PanelEvaluator,
     PanelExecutor,
 )
-from evalarium.experimental.gabriel.campaigns.core.evidence import InputRef, RunReceipt
-from evalarium.experimental.gabriel.campaigns.core.evidence.references import (
-    FactoryReference,
+from evalarium.experimental.gabriel.campaigns.core.evidence import RunReceipt
+from evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments import (
+    baseline,
 )
-from evalarium.experimental.gabriel.evals.core import IntegrationBinding
+from evalarium.experimental.gabriel.evals.core import Evaluation, IntegrationBinding
 from evalarium.experimental.gabriel.evals.core.reporting.comparison import (
     build_comparison,
-)
-from evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.profile import (
-    systemone_aircopbench_v1,
 )
 from evalarium.experimental.gabriel.shared.prompts.profiles import (
     research_swarm_v1,
 )
-
-
-def test_factory_reference_requires_importable_reference_shape() -> None:
-    FactoryReference(owner="priml", name="priml.example:factory")
-    with pytest.raises(ValueError, match="module:attribute"):
-        FactoryReference(owner="priml", name="priml.example.factory")
 
 
 def test_benchmark_can_be_holistic() -> None:
@@ -183,21 +173,12 @@ def test_benchmark_report_exposes_expected_and_observed_case_counts() -> None:
 
 
 def test_eval_can_combine_campaign_benchmark_and_inputs() -> None:
-    evaluation = SimpleNamespace(
-        name="substrate-comparison",
-        objective="compare two complete evaluations",
-        campaign="campaigns/example",
-        benchmark="research-capability",
-        inputs=(
-            InputRef(
-                name="clean-start",
-                kind="checkpoint",
-                source="inputs/craftax/v1",
-            ),
-        ),
-    )
+    baseline_eval = Evaluation.Config()
+    baseline_eval.name = "baseline"
+    candidate_eval = Evaluation.Config()
+    candidate_eval.name = "candidate"
     report = build_comparison(
-        (SimpleNamespace(name="baseline"), SimpleNamespace(name="candidate")),
+        (baseline_eval, candidate_eval),
         (
             RunReceipt(
                 campaign_id="substrate-comparison",
@@ -227,12 +208,15 @@ def test_integration_and_prompts_are_configgle_factories() -> None:
     assert built.name == "trackinizer.systemone"
 
     shared = research_swarm_v1().make()
-    systemone = systemone_aircopbench_v1().make()
-    assert len(systemone.blocks) > len(shared.blocks)
-    assert tuple(block.id for block in systemone.blocks[:3]) == tuple(
-        block.id for block in shared.blocks
+    prompt = baseline().prompt
+    assert prompt is not None
+    baseline_prompt = prompt.make()
+    assert len(baseline_prompt.blocks) > len(shared.blocks)
+    assert tuple(block.path for block in baseline_prompt.blocks[:3]) == tuple(
+        block.path for block in shared.blocks
     )
-    assert systemone.blocks[3].id == "native_evidence"
+    assert baseline_prompt.blocks[3].path.name == "native_evidence.md"
+    assert baseline_prompt.blocks[4].path.name == "campaign.md"
 
 
 def test_benchmark_loader_preserves_contract_metadata_and_rejects_unknown_fields(
@@ -639,7 +623,7 @@ def test_benchmark_loader_reads_repo_and_topic_identity(tmp_path: Path) -> None:
                 "repo": "trackinizer",
                 "topic": "long_horizon_memory",
                 "objective": "test identity loading",
-                    "panels": [{"name": "memory", "objective": "test identity"}],
+                "panels": [{"name": "memory", "objective": "test identity"}],
             },
         ),
         encoding="utf-8",

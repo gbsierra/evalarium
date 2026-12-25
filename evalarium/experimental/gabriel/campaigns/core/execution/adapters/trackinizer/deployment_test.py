@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import contextlib
 import os
 import subprocess
+import time
 
 import pytest
 
@@ -14,7 +15,8 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinize
     LocalTrackinizerDeployment,
 )
 from evalarium.experimental.gabriel.shared.runtime import (
-    TrackinizerTarget,
+    TrackinizerDeployment,
+    TrackinizerGraph,
 )
 from evalarium.lib.userdirs import relocated_base_dir_variables
 
@@ -23,13 +25,23 @@ if TYPE_CHECKING:
     from treekle import PlainTree
 
 
-def _target(**fields: object) -> TrackinizerTarget:
-    config = TrackinizerTarget.Config()
+def _target(**fields: object) -> TrackinizerGraph:
+    config = TrackinizerGraph.Config()
     config.name = "t"
-    config.command = ("trackinizer",)
+    instance_fields: dict[str, object] = {}
+    deployment_fields: dict[str, object] = {}
     for name, value in fields.items():
-        setattr(config, name, value)
-    return config.make()
+        if name in {"start_server", "isolate_datadir_per_run"}:
+            deployment_fields[name] = value
+        elif hasattr(config, name):
+            setattr(config, name, value)
+        else:
+            instance_fields[name] = value
+    target = config.make()
+    for name, value in instance_fields.items():
+        setattr(target, name, value)
+    target._deployment_fields = deployment_fields  # type: ignore[attr-defined]
+    return target
 
 
 @dataclass(slots=True, kw_only=True)
@@ -66,20 +78,31 @@ class _AwaitServer:
 
 
 def _deployment(
-    target: TrackinizerTarget,
+    target: TrackinizerGraph,
     probe: _Probe,
     *,
     environment: dict[str, str] | None = None,
     waits: _AwaitServer | None = None,
     real_time: bool = False,
+    url: str = "",
+    start_server: bool = False,
+    isolate_datadir_per_run: bool = False,
 ) -> LocalTrackinizerDeployment:
     waits = waits or _AwaitServer()
-    deployment = LocalTrackinizerDeployment(
+    flags = getattr(target, "_deployment_fields", {})
+    config = TrackinizerDeployment.Config()
+    config.url = url or target.url
+    config.start_server = start_server or bool(flags.get("start_server"))
+    config.isolate_datadir_per_run = isolate_datadir_per_run or bool(
+        flags.get("isolate_datadir_per_run"),
+    )
+    deployment = LocalTrackinizerDeployment(config.make())
+    deployment.bind(
         target,
         environment=environment,
         probe=probe,
         probe_timeout=1.0,
-        sleep=waits,
+        sleep=time.sleep if real_time else waits,
     )
     if real_time:
         waits.deployment = deployment
@@ -119,9 +142,19 @@ def test_an_isolated_run_gets_its_own_database(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("args", [("--engine", "pglite"), ("--datadir",)])
-def test_isolation_needs_a_datadir(tmp_path: Path, args: tuple[str, ...]) -> None:
-    target = _target(database_args=args, isolate_datadir_per_run=True)
+def test_isolation_adds_a_run_datadir(tmp_path: Path) -> None:
+    target = _target(database_args=("--engine", "pglite"), isolate_datadir_per_run=True)
+
+    assert _deployment(target, _Probe()).database_args_for_run(tmp_path) == (
+        "--engine",
+        "pglite",
+        "--datadir",
+        str((tmp_path / "trackinizer-data").resolve()),
+    )
+
+
+def test_isolation_needs_a_datadir_value(tmp_path: Path) -> None:
+    target = _target(database_args=("--datadir",), isolate_datadir_per_run=True)
 
     with pytest.raises(RuntimeError, match="requires --datadir"):
         _deployment(target, _Probe()).database_args_for_run(tmp_path)

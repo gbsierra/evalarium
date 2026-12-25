@@ -3,18 +3,19 @@ from __future__ import annotations
 from pathlib import Path
 
 import hashlib
+import subprocess
 import sys
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.evidence.revisions import git_output
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
+    git_output,
     require_capabilities,
     validate_native_runtime,
     validate_native_runtimes,
 )
 from evalarium.experimental.gabriel.shared.runtime import (
-    NativeRuntimeTarget,
+    NativeCheckout,
 )
 
 
@@ -39,15 +40,16 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-def _target(checkout: Path, **fields: object) -> NativeRuntimeTarget:
-    config = NativeRuntimeTarget.Config()
+def _target(checkout: Path, **fields: object) -> NativeCheckout:
+    config = NativeCheckout.Config()
     config.owner = "priml"
-    config.repository = checkout
-    config.revision = _git(checkout, "rev-parse", "HEAD")
-    config.python = Path(sys.executable)
+    config.revision = str(fields.pop("revision", _git(checkout, "rev-parse", "HEAD")))
+    native = config.make()
+    native.repository = checkout
+    native.python = Path(sys.executable)
     for name, value in fields.items():
-        setattr(config, name, value)
-    return config.make()
+        setattr(native, name, value)
+    return native
 
 
 def test_a_clean_pinned_checkout_passes(
@@ -80,25 +82,27 @@ def test_a_clean_pinned_checkout_passes(
 
 
 def test_a_missing_checkout_is_reported(tmp_path: Path) -> None:
-    config = NativeRuntimeTarget.Config()
+    config = NativeCheckout.Config()
     config.owner = "priml"
-    config.repository = tmp_path / "absent"
     config.revision = "r"
-    config.python = Path(sys.executable)
+    native = config.make()
+    native.repository = tmp_path / "absent"
+    native.python = Path(sys.executable)
 
     with pytest.raises(FileNotFoundError, match="repository does not exist"):
-        validate_native_runtime(config.make())
+        validate_native_runtime(native)
 
 
 def test_a_folder_outside_git_cannot_be_inspected(tmp_path: Path) -> None:
-    config = NativeRuntimeTarget.Config()
+    config = NativeCheckout.Config()
     config.owner = "priml"
-    config.repository = tmp_path
     config.revision = "r"
-    config.python = Path(sys.executable)
+    native = config.make()
+    native.repository = tmp_path
+    native.python = Path(sys.executable)
 
     with pytest.raises(RuntimeError, match="could not inspect priml runtime"):
-        validate_native_runtime(config.make())
+        validate_native_runtime(native)
 
 
 def test_another_revision_is_refused(checkout: Path) -> None:
@@ -194,6 +198,19 @@ def test_missing_capabilities_are_listed() -> None:
     require_capabilities(("a", "b"), ["a"], owner="KnowOp")
     with pytest.raises(RuntimeError, match=r"KnowOp runtime is missing .*: c, d"):
         require_capabilities({"a"}, ("d", "a", "c"), owner="KnowOp")
+
+
+def test_git_output_reads_head(checkout: Path) -> None:
+    assert git_output(checkout, "rev-parse", "HEAD").decode().strip() == _git(
+        checkout,
+        "rev-parse",
+        "HEAD",
+    )
+
+
+def test_git_output_fails_outside_a_checkout(tmp_path: Path) -> None:
+    with pytest.raises(subprocess.CalledProcessError):
+        git_output(tmp_path, "rev-parse", "HEAD")
 
 
 if __name__ == "__main__":

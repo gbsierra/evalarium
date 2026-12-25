@@ -9,7 +9,7 @@ and ``campaigns.core.execution.runtime.preflight``).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from configgle import Fig, Makeable
 
@@ -20,6 +20,9 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.ses
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.lifecycle import (
     TrackinizerLifecycleAdapter,
+)
+from evalarium.experimental.gabriel.campaigns.core.execution.inputs import (
+    declared_input_paths,
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
     require_capabilities,
@@ -41,46 +44,32 @@ if TYPE_CHECKING:
         Campaign,
     )
     from evalarium.experimental.gabriel.evals.core import Evaluation, ExecutionPlan
-    from evalarium.experimental.gabriel.shared.runtime import (
-        TrackinizerTarget,
-    )
-
-
-def build_trackinizer_lifecycle(
-    target: TrackinizerTarget,
-) -> TrackinizerLifecycleAdapter:
-    """Build the native TrackinizerLifecycleAdapter from a Configgle target."""
-    return TrackinizerLifecycleAdapter(
-        target=target,
-        initial_export=target.config.initial_export,
-        final_export=target.config.final_export,
-    )
 
 
 class KnowOpNativeExecutor:
     """Submit an Evaluation to KnowOp using Configgle-native runtime settings."""
 
     class Config(Fig["KnowOpNativeExecutor"]):
-        dry_run: bool = True
-        """Build the plan without submitting native work unless disabled."""
-
         knowop: Path | None = None
-        """Path to the KnowOp CLI executable (None = runtime value 'knowop' or 'knowop')."""
+        """Path to the KnowOp CLI executable (None = 'knowop')."""
 
         submit_only: bool = False
         """If True, return immediately after session submission."""
 
         connection_check: bool | None = None
-        """Verify approved KnowOp host connectivity (None = inherit from KnowOpRuntime)."""
+        """Verify approved KnowOp host connectivity (None = inherit from KnowOpSession)."""
 
-        initial_prompt: str = ""
-        """Optional first user task delivered through KnowOp's session relay."""
+        initial_prompt: str = "Follow the evaluation instructions in the system prompt."
+        """First user task delivered through KnowOp's session relay."""
 
         sagent_args: tuple[str, ...] = ()
         """Additional opaque Sagent CLI args appended after runtime.sagent settings."""
 
         cwd: Path | None = None
         """Optional local working directory for KnowOp launcher."""
+
+        result_path: Path | None = None
+        """Optional campaign result JSON path; None uses the run output directory."""
 
         lifecycle_phases: tuple[str, ...] = ()
         """Target lifecycle phases requested around native execution."""
@@ -90,24 +79,37 @@ class KnowOpNativeExecutor:
 
     def __init__(self, config: Config) -> None:
         self.config = config
-        self.dry_run = config.dry_run
         self.knowop = config.knowop
         self.submit_only = config.submit_only
         self.connection_check = config.connection_check
         self.initial_prompt = config.initial_prompt
         self.sagent_args = tuple(config.sagent_args)
         self.cwd = config.cwd
+        self.result_path = config.result_path
         self.lifecycle_phases = config.lifecycle_phases
         self.lifecycle_factory = config.lifecycle_factory
 
-    def lifecycle_for(self, eval_run: Evaluation) -> TrackinizerLifecycleAdapter | None:
-        """Build the lifecycle for the evaluation's selected native target."""
+    def lifecycle_for(  # house-ignore[fluent-name] -- Evaluation looks up this lifecycle hook by name.
+        self,
+        eval_run: Evaluation,
+    ) -> TrackinizerLifecycleAdapter | None:
+        """Build the lifecycle for the evaluation's selected native target.
+
+        Args:
+          eval_run: The evaluation whose target or injected factory is used.
+
+        Returns:
+          lifecycle: The lifecycle adapter, or ``None`` when no target is set.
+
+        """
         target = eval_run.selected_target
         if self.lifecycle_factory is not None:
-            return self.lifecycle_factory.make()
+            return cast(TrackinizerLifecycleAdapter, self.lifecycle_factory.make())
         if target is None:
             return None
-        return build_trackinizer_lifecycle(target)
+        lifecycle = TrackinizerLifecycleAdapter(eval_run.runtime.trackinizer)
+        lifecycle.bind(target)
+        return lifecycle
 
     def execute(
         self,
@@ -124,34 +126,25 @@ class KnowOpNativeExecutor:
           plan: The prepared plan; prepared here when not given.
 
         Returns:
-          result: The session and its artifacts; a ``dry_run`` result unless
-            submission is enabled; or why it failed.
+          result: The session and its artifacts, or why it failed.
 
         Raises:
           DeploymentPreflightError: If the placement cannot run this campaign.
 
         """
-        if self.dry_run:
-            return ExecutionResult(
-                status="dry_run",
-                diagnostics={
-                    "note": (
-                        "KnowOp submission disabled; set executor.dry_run=false to execute native work."  # pragma: no mutate[diagnostic-text] -- The note is for people.
-                    ),
-                    "evaluation": eval_run.name,
-                },
-                run_id=run_id,
-            )
         resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
-        knowop_cfg = eval_run.runtime.knowop.config
-        values = eval_run.runtime.values
-        knowop_exec = self.knowop or Path(values.get("knowop", "knowop"))
-        profile = knowop_cfg.profile
-        host = knowop_cfg.host
-        remote_cwd = knowop_cfg.remote_cwd
-        result_path = values.get("result_path") or ""
+        knowop = eval_run.runtime.knowop
+        knowop_exec = self.knowop or Path("knowop")
+        profile = knowop.profile
+        host = knowop.host
+        remote_cwd = knowop.remote_cwd
+        result_path = str(
+            (
+                self.result_path or (resolved_plan.output_dir / "campaign-result.json")
+            ).resolve(),
+        )
         check_connection = (
-            knowop_cfg.connection_check
+            knowop.connection_check
             if self.connection_check is None
             else self.connection_check
         )
@@ -166,14 +159,11 @@ class KnowOpNativeExecutor:
         placement = {
             "knowop_host": host,
             "knowop_remote_cwd": remote_cwd,
-            "knowop_placement": knowop_cfg.placement or ("host" if host else "current"),
-            "knowop_network_scope": knowop_cfg.network_scope,
-            "knowop_filesystem_scope": knowop_cfg.filesystem_scope,
+            "knowop_placement": knowop.placement or ("host" if host else "current"),
+            "knowop_network_scope": knowop.network_scope,
+            "knowop_filesystem_scope": knowop.filesystem_scope,
         }
-        preflight_values = {
-            **values,
-            **{name: value for name, value in placement.items() if value},
-        }
+        preflight_values = {name: value for name, value in placement.items() if value}
         remote = validate_knowop_topology(
             values=preflight_values,
             session_environment=session_environment,
@@ -183,7 +173,7 @@ class KnowOpNativeExecutor:
         host_connection: KnowOpHostConnection | None = None
         try:
             environment = dict(resolved_plan.launcher_env)
-            if knowop_cfg.manage_host:
+            if knowop.manage_host:
                 if not host or not profile:
                     raise ValueError(  # noqa: TRY301 -- The handler below makes it a failed result.
                         "managed KnowOp host requires knowop_host and knowop_profile",
@@ -201,24 +191,22 @@ class KnowOpNativeExecutor:
                     timeout_seconds=300.0,
                 )
 
-            if knowop_cfg.session_environment_mode == "native":
+            if knowop.session_environment_mode == "native":
                 knowop_runtime = eval_run.runtime.native_runtimes.get("knowop")
                 if knowop_runtime is None:
                     raise RuntimeError(  # noqa: TRY301 -- The handler below makes it a failed result.
                         "native session environment requires a pinned KnowOp runtime",
                     )
                 require_capabilities(
-                    knowop_runtime.config.capabilities,
+                    knowop_runtime.capabilities,
                     ("knowop.process_environment.v1",),
                     owner="KnowOp",
                 )
 
             native_time_limit = resolved_plan.timeout_seconds
-            wait_timeout = eval_run.budget.bounded_duration(
-                values.get("timeout_seconds"),
-            )
+            wait_timeout = eval_run.budget.wait_limit()
             if wait_timeout is None and native_time_limit is not None:
-                wait_timeout = native_time_limit + knowop_cfg.shutdown_grace_seconds
+                wait_timeout = native_time_limit + knowop.shutdown_grace_seconds
 
             target_values = target.execution_context() if target is not None else {}
             system_prompt = _compose_knowop_system_prompt(
@@ -231,24 +219,17 @@ class KnowOpNativeExecutor:
                 native_time_limit=native_time_limit,
                 target_values=target_values,
                 session_environment=session_environment,
-                session_environment_mode=knowop_cfg.session_environment_mode,
+                session_environment_mode=knowop.session_environment_mode,
             )
 
-            sagent_args = eval_run.sagent.as_cli_args() + self.sagent_args
-            trax = values.get("trax") or ""
-            launcher_cwd = values.get("launcher_cwd") or ""
-            local_cwd = "" if remote else values.get("cwd") or ""
-            cwd = self.cwd or (
-                Path(launcher_cwd)
-                if launcher_cwd
-                else (Path(local_cwd) if local_cwd else None)
+            sagent_args = (
+                eval_run.sagent.as_cli_args()
+                + eval_run.budget.sagent_cli_args()
+                + self.sagent_args
             )
-            resolved_remote_cwd = remote_cwd or local_cwd
-            submit_only = values.get("submit_only")
-            wait = not self.submit_only and (
-                submit_only is None
-                or submit_only.strip().lower() not in {"1", "true", "yes"}
-            )
+            cwd = self.cwd
+            resolved_remote_cwd = remote_cwd
+            wait = not self.submit_only
 
             result = run_knowop(
                 KnowOpRunSpec(
@@ -261,14 +242,18 @@ class KnowOpNativeExecutor:
                     remote_cwd=resolved_remote_cwd,
                     environment=environment,
                     session_environment=session_environment,
-                    session_environment_mode=knowop_cfg.session_environment_mode,
+                    session_environment_mode=knowop.session_environment_mode,
                     system_prompt=system_prompt,
                     initial_prompt=self.initial_prompt,
                     session_name=(
                         f"{eval_run.primary_campaign.name if eval_run.primary_campaign is not None else eval_run.name}"
                         f"-{eval_run.name}-{run_id[:8]}"
                     ),
-                    trax=Path(trax) if trax else None,
+                    trax=(
+                        Path(target.trax_command[0])
+                        if target is not None and target.trax_command
+                        else None
+                    ),
                     time_limit=_time_limit(native_time_limit),
                     timeout_seconds=wait_timeout,
                     wait=wait,
@@ -313,7 +298,7 @@ class KnowOpNativeExecutor:
         )
 
 
-__all__ = ["KnowOpNativeExecutor", "build_trackinizer_lifecycle"]
+__all__ = ["KnowOpNativeExecutor"]
 
 
 def _time_limit(seconds: float | None) -> str:
@@ -330,7 +315,7 @@ def _declared_input_contract(campaign: Campaign | None) -> str:
     """Return the campaign's declarative input files for the remote coordinator."""
     if campaign is None:
         return ""
-    paths = campaign.declared_input_paths()
+    paths = declared_input_paths(campaign.input_manifest)
     if not paths:
         return ""
     chunks: list[str] = []
@@ -390,8 +375,7 @@ def _compose_knowop_system_prompt(
     )
     input_contract = _declared_input_contract(plan.primary_campaign)
     objective_instructions = (
-        "Resolved evaluation objective (authoritative):\n"
-        f"{eval_run.objective}\n"
+        f"Resolved evaluation objective (authoritative):\n{eval_run.objective}\n"
         if eval_run.objective
         else ""
     )

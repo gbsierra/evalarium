@@ -19,12 +19,17 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def write_json(destination: Path, payload: object) -> Path:
+def write_json(
+    destination: Path,
+    payload: object,
+    *,
+    target: object = object,
+) -> Path:
     """Write a Treekle-serializable value as stable, indented JSON."""
     path = destination.expanduser().resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json_dumps(payload, indent=2, sort_keys=True) + "\n",
+        json_dumps(payload, target=target, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     return path

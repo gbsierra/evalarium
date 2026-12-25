@@ -6,7 +6,7 @@ from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from configgle import Fig, Makeable
+from configgle import Fig
 from treekle import PlainTree
 
 from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
@@ -72,30 +72,6 @@ class BenchmarkRunExecutor:
         dry_run: bool = False
         """Build no benchmark workload when true; useful for config-only pilots."""
 
-        benchmark_name: str | None = None
-        """Named evaluation benchmark; omitted to run all benchmarks."""
-
-        suite: str | None = None
-        """Optional factual benchmark selection chosen by this evaluation."""
-
-        panels: tuple[str, ...] = ()
-        """Optional qualified panel identities; empty means all panels."""
-
-        executors: MutableMapping[str, Makeable[PanelExecutor]] = field(
-            default_factory=dict[str, Makeable[PanelExecutor]],
-        )
-        """Panel executor factories keyed by qualified or local panel identity."""
-
-        evaluators: MutableMapping[str, Makeable[PanelEvaluator]] = field(
-            default_factory=dict[str, Makeable[PanelEvaluator]],
-        )
-        """Panel evaluator factories keyed by qualified or local panel identity."""
-
-        case_providers: MutableMapping[str, Makeable[BenchmarkCaseProvider]] = field(
-            default_factory=dict[str, Makeable[BenchmarkCaseProvider]],
-        )
-        """Lazy case providers keyed by qualified or local panel identity."""
-
         candidate: MutableMapping[str, PlainTree] = field(
             default_factory=dict[str, PlainTree],
         )
@@ -109,18 +85,6 @@ class BenchmarkRunExecutor:
     def __init__(self, config: Config) -> None:
         self.config = config
         self.dry_run = config.dry_run
-        self.benchmark_name = config.benchmark_name
-        self.suite = config.suite
-        self.panels = config.panels
-        self.executors = {
-            name: value.make() for name, value in config.executors.items()
-        }
-        self.evaluators = {
-            name: value.make() for name, value in config.evaluators.items()
-        }
-        self.case_providers = {
-            name: value.make() for name, value in config.case_providers.items()
-        }
         self.candidate = dict(config.candidate)
         self.runtime = dict(config.runtime)
 
@@ -196,28 +160,6 @@ class BenchmarkRunExecutor:
             run_id=run_id,
         )
 
-    def execute_with_candidate(
-        self,
-        eval_run: Evaluation,
-        *,
-        run_id: str,
-        plan: ExecutionPlan,
-        candidate: Mapping[str, PlainTree],
-    ) -> ExecutionResult:
-        """Run the benchmark with candidate context produced by a campaign.
-
-        Args:
-          eval_run: The evaluation.
-          run_id: The run.
-          plan: The prepared plan.
-          candidate: The campaign's candidate context.
-
-        Returns:
-          result: As ``execute`` returns.
-
-        """
-        return self.execute(eval_run, run_id=run_id, plan=plan, candidate=candidate)
-
     def _run(
         self,
         eval_run: Evaluation,
@@ -229,16 +171,16 @@ class BenchmarkRunExecutor:
         composed = self._compose(component)
         run = run_benchmark(
             composed.definition,
-            executors={**composed.executors, **self.executors},
-            evaluators={**composed.evaluators, **self.evaluators},
+            executors=composed.executors,
+            evaluators=composed.evaluators,
             candidate={
                 **eval_run.candidate,
                 **self.candidate,
                 **candidate,
             },
-            runtime={**eval_run.runtime.values, **self.runtime},
-            panels=self._selected_panels(composed.definition),
-            case_providers={**composed.case_providers, **self.case_providers},
+            runtime=dict(self.runtime),
+            panels=self._selected_panels(component, composed.definition),
+            case_providers=composed.case_providers,
         )
         return run, run.report.write(
             plan.output_dir / f"benchmark_{composed.definition.name}.json",
@@ -246,13 +188,6 @@ class BenchmarkRunExecutor:
 
     def _benchmarks(self, eval_run: Evaluation) -> tuple[Benchmark, ...]:
         """Return the named benchmarks this executor should run."""
-        if self.benchmark_name is not None:
-            benchmark = eval_run.benchmarks.get(self.benchmark_name)
-            if benchmark is None:
-                raise ValueError(
-                    f"unknown evaluation benchmark: {self.benchmark_name!r}",
-                )
-            return (benchmark,)
         if not eval_run.benchmarks:
             raise ValueError(
                 "BenchmarkRunExecutor requires an evaluation benchmark",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
@@ -267,19 +202,20 @@ class BenchmarkRunExecutor:
 
     def _selected_panels(
         self,
+        benchmark: Benchmark,
         definition: ResolvedBenchmark,
     ) -> tuple[PanelDefinition, ...]:
-        """Return the panels selected by the evaluation."""
+        """Return the panels selected by this benchmark use."""
         selected = definition.panels
-        if self.suite is not None:
+        if benchmark.suite is not None:
             suite = next(
-                (item for item in definition.suites if item.name == self.suite),
+                (item for item in definition.suites if item.name == benchmark.suite),
                 None,
             )
             if suite is None:
-                raise ValueError(f"unknown benchmark suite: {self.suite!r}")
+                raise ValueError(f"unknown benchmark suite: {benchmark.suite!r}")
             selected = _within(selected, suite.panels)
-        selected = _within(selected, self.panels)
+        selected = _within(selected, benchmark.selected_panels)
         if not selected:
             raise ValueError(
                 "benchmark selection contains no panels",  # pragma: no mutate[diagnostic-text] -- Wording is for people.

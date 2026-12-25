@@ -20,19 +20,18 @@ The campaign prompt names the native task and tells Sagent how to use it.
 Nothing in campaign core launches a model or executes PriML; Sagent/KnowOp and
 domain evaluators retain those responsibilities.
 
-`TrackinizerTarget` remains a runtime destination for session placement and
-observability. These are intentionally separate concepts. A campaign describes
-the autonomous procedure and its prompt; its evaluation explicitly selects the
-research problem.
+`Evaluation.Config.target` is the Trackinizer destination for that evaluation.
+A campaign describes the autonomous procedure and its prompt; its evaluation
+owns the research problem and the Trackinizer target.
 
 ## Subpackages
 
 | Package | Responsibility |
 | --- | --- |
-| [`definition/`](definition/) | Typed `configgle.Fig` definitions for campaigns, prompts, and research problems. |
+| [`definition/`](definition/) | Typed `configgle.Fig` definitions for campaigns. |
 | [`execution/runtime/`](execution/runtime/) | Execution engine (`executors.py`), CLI launcher (`launch.py`), and `ExecutionResult`. |
 | [`execution/adapters/`](execution/adapters/README.md) | Thin bridges used by campaign execution, including KnowOp, Sagent, and Trackinizer. |
-| [`evidence/`](evidence/) | Run receipts, references, artifact hashing, input verification, and git revision capture. |
+| [`evidence/`](evidence/) | Local run receipts. |
 
 Top-level CLI modules:
 - `python -m evalarium.experimental.gabriel.shared.validation`
@@ -47,7 +46,7 @@ campaign.py + experiments.py
   → execution/runtime/executors.py resolves budget, prompts, and target lifecycle
   → native executor runs the workload and returns ExecutionResult
     → optional eval-owned ResultCollector extracts metrics
-  → evidence/ writes RunReceipt; later analysis may compare treatment receipts
+  → evidence/ writes a local RunReceipt; Sagent records scientific history in Trackinizer
 ```
 
 ## Quick checks
@@ -56,7 +55,6 @@ campaign.py + experiments.py
 python -m evalarium.experimental.gabriel.shared.validation
 ```
 
-Concrete shared prompt profiles and their markdown blocks live under
-[`../../shared/prompts/`](../../shared/prompts/). Campaign core owns only the
-generic prompt types in `definition/prompts.py`; it does not own the wording of
-research or integration instructions.
+Generic prompt types, rendering, shared profiles, and shared markdown blocks
+live under [`../../shared/prompts/`](../../shared/prompts/). Campaign catalogs
+own campaign-specific prompt wording.

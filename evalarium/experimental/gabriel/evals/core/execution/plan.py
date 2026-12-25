@@ -11,8 +11,8 @@ from treekle import PlainTree
 
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
 from evalarium.experimental.gabriel.shared.runtime import (
-    NativeRuntimeTarget,
-    TrackinizerTarget,
+    NativeCheckout,
+    TrackinizerGraph,
 )
 
 
@@ -37,11 +37,10 @@ class ExecutionPlan:
     session_env: Mapping[str, str]
     timeout_seconds: float | None
     native_revisions: Mapping[str, str]
-    native_runtimes: Mapping[str, NativeRuntimeTarget] = field(
-        default_factory=dict[str, NativeRuntimeTarget],
+    native_runtimes: Mapping[str, NativeCheckout] = field(
+        default_factory=dict[str, NativeCheckout],
     )
-    runtime_values: Mapping[str, str] = field(default_factory=dict[str, str])
-    selected_target: TrackinizerTarget | None
+    selected_target: TrackinizerGraph | None
     input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
     candidate: Mapping[str, PlainTree] = field(
         default_factory=dict[str, PlainTree],

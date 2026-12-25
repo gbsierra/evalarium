@@ -40,12 +40,16 @@ def test_a_result_finalizes_into_a_receipt() -> None:
         native_ids={"session": "s"},
         artifacts={"log": "l"},
         metrics={"m": 1},
-        provenance={"p": 1, "diagnostics": {"returncode": 0}},
+        provenance={"p": 1},
     )
 
 
-def test_empty_diagnostics_stay_out_of_provenance() -> None:
-    receipt = ExecutionResult(status="failed", failure_reason="x").to_receipt(
+def test_diagnostics_stay_off_the_receipt() -> None:
+    receipt = ExecutionResult(
+        status="failed",
+        failure_reason="x",
+        diagnostics={"returncode": 1},
+    ).to_receipt(
         campaign_id="c",
         evaluation_id="e",
         run_id="r",
@@ -66,11 +70,12 @@ def test_a_receipt_round_trips_to_its_result() -> None:
 
     assert recovered == replace(
         result,
-        provenance={"p": 1, "diagnostics": {"returncode": 0}},
+        provenance={"p": 1},
+        diagnostics={},
     )
 
 
-def test_a_receipt_without_diagnostics_recovers_none() -> None:
+def test_a_receipt_recovers_no_diagnostic_dump() -> None:
     receipt = RunReceipt(campaign_id="c", run_id="r", status="complete")
 
     assert ExecutionResult.from_receipt(receipt).diagnostics == {}

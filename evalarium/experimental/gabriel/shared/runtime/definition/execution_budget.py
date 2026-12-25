@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Self, TypedDict, cast, override
+from typing import Self, cast, override
 
+import math
 import re
 
 from configgle import Fig
-from treekle import from_plain
-
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 
 def normalize_duration(value: float | str | None, name: str) -> float | None:
@@ -56,21 +52,19 @@ def normalize_duration(value: float | str | None, name: str) -> float | None:
     return result
 
 
-class _ResourceBudget(TypedDict, total=False):
-    """The ``resource_budget`` section of an eval's controls."""
-
-    max_duration_seconds: float | str | None
-    max_cost_usd: float | None
-
 class ExecutionBudget:
     """Normalized execution bounds for one eval run."""
 
     class Config(Fig["ExecutionBudget"]):
         max_duration_seconds: float | str | None = None
         """Maximum wall-clock duration in seconds (also accepts '8m', '1:30')."""
-
         max_cost_usd: float | None = None
-        """Maximum monetary spend in USD; None means unbounded."""
+        """Maximum Sagent spend in USD; None means unbounded."""
+
+        time_limit: float | str | None = None
+        """Requested KnowOp session limit; None uses ``max_duration_seconds``."""
+        timeout_seconds: float | str | None = None
+        """How long the launcher waits for completion; None uses the session limit."""
 
         @override
         def finalize(self) -> Self:
@@ -79,58 +73,32 @@ class ExecutionBudget:
                     self.max_duration_seconds,
                     "max_duration_seconds",
                 )
+            if isinstance(self.time_limit, str):
+                self.time_limit = normalize_duration(self.time_limit, "time_limit")
+            if isinstance(self.timeout_seconds, str):
+                self.timeout_seconds = normalize_duration(
+                    self.timeout_seconds,
+                    "timeout_seconds",
+                )
             return super().finalize()
 
     def __init__(self, config: Config) -> None:
-        if config.max_cost_usd is not None and config.max_cost_usd < 0:
+        if config.max_cost_usd is not None and (
+            not math.isfinite(config.max_cost_usd) or config.max_cost_usd <= 0
+        ):
             raise ValueError(
-                "max_cost_usd must not be negative",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+                "max_cost_usd must be a finite amount above zero",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         self.max_duration_seconds = normalize_duration(
             config.max_duration_seconds,
             "max_duration_seconds",
         )
         self.max_cost_usd = config.max_cost_usd
-
-    @classmethod
-    def from_controls(
-        cls,
-        controls: Mapping[str, object],
-        *,
-        budget_usd: float | None = None,
-    ) -> ExecutionBudget:
-        """Build a budget from an eval's controls mapping.
-
-        Args:
-          controls: The controls; their ``resource_budget`` sets the bounds.
-          budget_usd: A spend cap; the lower of it and the controls' cap wins.
-
-        Returns:
-          budget: The bounds.
-
-        Raises:
-          ValueError: If ``budget_usd`` is negative.
-
-        """
-        raw = from_plain(
-            controls.get("resource_budget"),
-            _ResourceBudget,
-            default=_ResourceBudget(),
+        self.time_limit = normalize_duration(config.time_limit, "time_limit")
+        self.timeout_seconds = normalize_duration(
+            config.timeout_seconds,
+            "timeout_seconds",
         )
-        cost = raw.get("max_cost_usd")
-        if budget_usd is not None:
-            if budget_usd < 0:
-                raise ValueError(
-                    "eval budget_usd must not be negative",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-                )
-            cost = budget_usd if cost is None else min(cost, budget_usd)
-        config = cls.Config()
-        config.max_duration_seconds = normalize_duration(
-            raw.get("max_duration_seconds"),
-            "max_duration_seconds",
-        )
-        config.max_cost_usd = cost
-        return config.make()
 
     def bounded_duration(self, requested: float | str | None) -> float | None:
         """Return a requested duration, checked against this budget.
@@ -156,5 +124,36 @@ class ExecutionBudget:
             )
         return value
 
-__all__ = ["ExecutionBudget", "normalize_duration"]
+    def session_limit(self) -> float | None:
+        """Return the KnowOp session limit bounded by this budget.
 
+        Returns:
+          seconds: ``time_limit`` when set, otherwise ``max_duration_seconds``.
+
+        """
+        return self.bounded_duration(self.time_limit)
+
+    def wait_limit(self) -> float | None:
+        """Return the launcher wait bounded by this budget.
+
+        Returns:
+          seconds: ``timeout_seconds`` when set, otherwise ``None``.
+
+        """
+        if self.timeout_seconds is None:
+            return None
+        return self.bounded_duration(self.timeout_seconds)
+
+    def sagent_cli_args(self) -> tuple[str, ...]:
+        """Render the Sagent spend cap as CLI flags.
+
+        Returns:
+          args: ``--max-budget-usd`` and the cap, or empty when unbounded.
+
+        """
+        if self.max_cost_usd is None:
+            return ()
+        return ("--max-budget-usd", f"{self.max_cost_usd:g}")
+
+
+__all__ = ["ExecutionBudget", "normalize_duration"]

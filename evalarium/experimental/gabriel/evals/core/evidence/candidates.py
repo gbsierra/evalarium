@@ -28,9 +28,6 @@ class CandidateManifest:
     artifacts: PlainRecord = field(default_factory=dict[str, PlainTree])
     metrics: PlainRecord = field(default_factory=dict[str, PlainTree])
     native_ids: Mapping[str, str] = field(default_factory=dict[str, str])
-    native_revisions: Mapping[str, str] = field(default_factory=dict[str, str])
-    input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
-    provenance: PlainRecord = field(default_factory=dict[str, PlainTree])
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -60,7 +57,7 @@ class CandidateManifest:
           execution: Its result.
 
         Returns:
-          manifest: The result's status, artifacts, metrics, and identities.
+          manifest: The result's status, artifacts, metrics, and native ids.
 
         """
         return cls(
@@ -71,9 +68,6 @@ class CandidateManifest:
             artifacts=execution.artifacts,
             metrics=execution.metrics,
             native_ids=execution.native_ids,
-            native_revisions=execution.native_revisions,
-            input_digests=execution.input_digests,
-            provenance=execution.provenance,
         )
 
     def as_dict(self) -> dict[str, PlainTree]:

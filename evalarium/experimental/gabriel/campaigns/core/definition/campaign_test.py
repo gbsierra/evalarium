@@ -1,16 +1,8 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-import json
-
 import pytest
 
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _campaign() -> Campaign.Config:
@@ -32,20 +24,7 @@ def test_a_campaign_keeps_its_config() -> None:
 
     assert campaign.name == "c"
     assert campaign.prompt is None
-
-
-def test_a_campaign_discovers_manifest_and_local_acquisition_files(tmp_path: Path) -> None:
-    manifest = tmp_path / "manifest.json"
-    acquisition = tmp_path / "acquisition.json"
-    acquisition.write_text("{}", encoding="utf-8")
-    manifest.write_text(
-        json.dumps({"inputs": {"dataset": {"acquisition": acquisition.name}}}),
-        encoding="utf-8",
-    )
-    config = _campaign()
-    config.input_manifest = manifest
-
-    assert config.make().declared_input_paths() == (manifest, acquisition)
+    assert campaign.input_manifest is None
 
 
 if __name__ == "__main__":

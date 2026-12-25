@@ -1,0 +1,56 @@
+"""Trackinizer lifecycle settings declared by an evaluation."""
+
+from __future__ import annotations
+
+from dataclasses import field
+from pathlib import Path
+
+from configgle import Fig, Makeable
+
+from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_deployment import (
+    TrackinizerDeployment,
+)
+
+
+class TrackinizerLifecycle:
+    """Restore, export, readiness, and local deployment for one evaluation."""
+
+    class Config(Fig["TrackinizerLifecycle"]):
+        trax_environment_unset: tuple[str, ...] = ()
+        """Environment variable names cleared before running trax."""
+        readiness_kind: str = ""
+        """Optional entity kind checked by the readiness gate."""
+        readiness_min_rows: int = 0
+        """Minimum row count required for the readiness gate to pass."""
+        initial_export: Path | None = None
+        """Optional immutable graph export restored before server start."""
+        final_export: bool = False
+        """Whether to export the final graph after execution completes."""
+        deployment: Makeable[TrackinizerDeployment] = field(
+            default_factory=TrackinizerDeployment.Config,
+        )
+        """Local Trackinizer process placement for this evaluation."""
+
+    def __init__(self, config: Config) -> None:
+        if config.readiness_min_rows < 0:
+            raise ValueError(
+                "readiness_min_rows must not be negative",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
+        if any(not item or "=" in item for item in config.trax_environment_unset):
+            raise ValueError(
+                "Trackinizer trax environment names must be non-empty names",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
+        if config.readiness_kind and not config.readiness_kind.strip():
+            raise ValueError(
+                "Trackinizer readiness_kind must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
+        self.config = config
+        self.trax_environment_unset = config.trax_environment_unset
+        self.readiness_kind = config.readiness_kind
+        self.readiness_min_rows = config.readiness_min_rows
+        self.initial_export = config.initial_export
+        self.final_export = config.final_export
+        self.deployment = config.deployment.make()
+
+
+__all__ = ["TrackinizerLifecycle"]

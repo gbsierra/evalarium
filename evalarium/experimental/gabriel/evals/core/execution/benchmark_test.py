@@ -27,7 +27,6 @@ from evalarium.experimental.gabriel.evals.core.definition.evaluation import Eval
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
 )
-from evalarium.experimental.gabriel.shared.runtime import RuntimeBinding
 
 
 if TYPE_CHECKING:
@@ -198,8 +197,6 @@ def _evaluation(
     benchmark_name: str = "example",
     benchmarks: dict[str, Benchmark.Config] | None = None,
 ) -> Evaluation:
-    runtime = RuntimeBinding.Config()
-    runtime.values["mode"] = "test"
     config = Evaluation.Config()
     config.name = "bench-eval"
     config.objective = "measure"
@@ -207,8 +204,8 @@ def _evaluation(
         config.benchmarks[benchmark_name] = benchmark
     config.benchmarks.update(benchmarks or {})
     config.executor = executor
+    executor.runtime.setdefault("mode", "test")
     config.candidate = {"change": 1}
-    config.runtime = runtime
     evaluation = config.make()
     evaluation.output_dir = tmp_path / "runs"
     return evaluation
@@ -248,7 +245,7 @@ def test_candidate_context_reaches_panels(tmp_path: Path) -> None:
     run = _evaluation(tmp_path, _executor(), benchmark=_benchmark(tmp_path))
     plan = run.prepare_plan(run_id="planned")
 
-    result = _executes(run).execute_with_candidate(
+    result = _executes(run).execute(
         run,
         run_id="r1",
         plan=plan,
@@ -276,8 +273,8 @@ def test_all_named_benchmarks_run(tmp_path: Path) -> None:
 def test_one_named_benchmark_can_be_selected(tmp_path: Path) -> None:
     run = _evaluation(
         tmp_path,
-        _executor(benchmark_name="second"),
-        benchmarks={name: _benchmark(tmp_path, name) for name in ("first", "second")},
+        _executor(),
+        benchmarks={"second": _benchmark(tmp_path, "second")},
     )
 
     result = _executes(run).execute(run, run_id="r1")
@@ -286,10 +283,12 @@ def test_one_named_benchmark_can_be_selected(tmp_path: Path) -> None:
 
 
 def test_selected_panels_are_executed(tmp_path: Path) -> None:
+    benchmark = _benchmark(tmp_path)
+    benchmark.selected_panels = ("other",)
     run = _evaluation(
         tmp_path,
-        _executor(panels=("other",)),
-        benchmark=_benchmark(tmp_path),
+        _executor(),
+        benchmark=benchmark,
     )
 
     result = _executes(run).execute(run, run_id="r1")
@@ -300,19 +299,6 @@ def test_selected_panels_are_executed(tmp_path: Path) -> None:
         for key in result.metrics
         if key.endswith(".score")
     ] == ["example/other"]
-
-
-def test_unknown_benchmark_selection_fails_the_run(tmp_path: Path) -> None:
-    run = _evaluation(
-        tmp_path,
-        _executor(benchmark_name="absent"),
-        benchmark=_benchmark(tmp_path),
-    )
-
-    result = _executes(run).execute(run, run_id="r1")
-
-    assert result.status == "failed"
-    assert "unknown evaluation benchmark" in (result.failure_reason or "")
 
 
 def test_empty_benchmark_definition_fails_the_run(tmp_path: Path) -> None:

@@ -3,6 +3,9 @@
 `rekursiv` does not duplicate native CLI/tool instructions inside campaign
 prompts. Agents should use the owning repository's `SKILL.md` files directly.
 
+The skill layers and ownership rules are in
+[`docs/SKILLS.md`](../../../../docs/SKILLS.md).
+
 ## Trackinizer (`trackinizer`)
 
 - [trax](https://github.com/rekursiv-ai/trackinizer/blob/main/trackinizer/trax/docs/skills/trax/SKILL.md)
@@ -36,3 +39,9 @@ prompts. Agents should use the owning repository's `SKILL.md` files directly.
 ## Configgle (`configgle`)
 
 - [configgle](https://github.com/rekursiv-ai/configgle/blob/main/docs/SKILL.md)
+
+## Evalarium (`evalarium`)
+
+- [evalarium](../../../../docs/SKILL.md)
+- [evalarium-evaluation](../../../../docs/skills/evaluation/SKILL.md)
+- [evalarium-record](../../../../docs/skills/record/SKILL.md)

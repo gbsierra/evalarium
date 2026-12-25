@@ -14,13 +14,15 @@ Evaluation
 ```
 
 Evalarium owns the evaluation protocol. It selects the campaign, workload,
-treatment, runtime, and collector.
+runtime, and collector.
 
 KnowOp owns session submission and host placement. Sagent owns the agent loop.
 The agent may use PriML, Trackinizer, or other tools during the campaign. Those
 repositories remain the owners of their own behavior.
 
 ## Directories
+
+`inputs.py` lists the campaign input manifest and the local files it declares.
 
 ### `adapters/`
 
@@ -48,6 +50,7 @@ Evaluation orchestration and execution support.
 Execution coordinates native systems. It must not reimplement them.
 
 PriML owns ML experiment semantics. Trackinizer owns graph and evidence
-semantics. Sagent owns agent behavior. KnowOp owns session transport. Evalarium
-records how the campaign was configured, what was submitted, and what evidence
-was returned.
+semantics. Sagent owns agent behavior and records scientific history in
+Trackinizer, including the outer Evalarium campaign or evaluation. KnowOp owns
+session transport. Evalarium keeps a local control receipt for launch,
+measurement, and comparison.

@@ -13,12 +13,13 @@ from evalarium.experimental.gabriel.evals.core.execution import (
     BenchmarkRunExecutor,
     ExecutionPlan,
 )
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
-    CampaignBenchmarkPipelineExecutor,
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     CollectorProtocol,
+    ExecutorProtocol,
+)
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
     Evaluation,
     EvaluationRunner,
-    ExecutorProtocol,
     NoOpExecutor,
     PassthroughCollector,
 )
@@ -30,19 +31,18 @@ from evalarium.experimental.gabriel.evals.core.reporting import (
 
 __all__ = [
     "BenchmarkRunExecutor",
-    "CampaignBenchmarkPipelineExecutor",
     "CandidateManifest",
     "CollectorProtocol",
     "Evaluation",
     "EvaluationComparison",
-    "EvaluationRunner",
+    "EvaluationExecution",
     "EvaluationRun",
+    "EvaluationRunner",
     "ExecutionPlan",
     "ExecutorProtocol",
     "IntegrationBinding",
     "NoOpExecutor",
     "PassthroughCollector",
-    "EvaluationExecution",
     "aggregate_status",
     "build_comparison",
 ]

@@ -323,11 +323,11 @@ def test_the_log_accumulates_prompt_and_wait_output(
     tmp_path: Path,
     fake: _Knowop,
 ) -> None:
-    fake.replies = [_done(f"{_ID}\n"), _done("sent\n"), _done("done\n")]
+    fake.replies = [_done(f"{_ID}\n"), _done("sent\n"), _done("host: alpha online\n")]
 
     run_knowop(_spec(tmp_path, profile="p", initial_prompt="Go.", wait=True))
 
-    assert (tmp_path / "knowop.log").read_text() == f"{_ID}\nsent\ndone\n"
+    assert (tmp_path / "knowop.log").read_text() == f"{_ID}\nsent\nhost: alpha online\n"
 
 
 @pytest.mark.parametrize(
@@ -396,13 +396,13 @@ def test_waiting_uses_the_native_session_reference(
     tmp_path: Path,
     fake: _Knowop,
 ) -> None:
-    fake.replies = [_done(f"{_ID}\n"), _done("done\n")]
+    fake.replies = [_done(f"{_ID}\n"), _done("host: alpha online\n")]
 
     result = run_knowop(_spec(tmp_path, profile="p", wait=True))
 
-    assert fake.calls[1] == [_KNOWOP, "--profile", "p", "session", "wait", _ID]
+    assert fake.calls[1] == [_KNOWOP, "--profile", "p", "status"]
     assert result.waited
-    assert (tmp_path / "knowop.log").read_text() == f"{_ID}\ndone\n"
+    assert (tmp_path / "knowop.log").read_text() == f"{_ID}\nhost: alpha online\n"
 
 
 def test_a_timed_out_wait_keeps_the_journal_and_stops_the_session(
@@ -426,7 +426,10 @@ def test_a_timed_out_wait_keeps_the_journal_and_stops_the_session(
         [_KNOWOP, "--profile", "p", "session", "download", _ID, "-o", str(journal)],
         [_KNOWOP, "--profile", "p", "run", "--stop", _ID],
     ]
-    assert [kwargs["timeout"] for kwargs in fake.kwargs] == [1.0, 1.0, 30, 30]
+    timeouts = [kwargs["timeout"] for kwargs in fake.kwargs]
+    assert timeouts[0] == 1.0
+    assert isinstance(timeouts[1], float) and 0 < timeouts[1] <= 1.0
+    assert timeouts[2:] == [30, 30]
     assert (tmp_path / "knowop.log").read_text() == f"{_ID}\n\nstopped\n"
 
 
@@ -442,7 +445,7 @@ def test_a_failed_journal_download_is_not_kept(
     fake.replies = [_done(_ID), _Reply(timeout=True), download, _done()]
 
     with pytest.raises(KnowOpExecutionTimeout) as raised:
-        run_knowop(_spec(tmp_path, profile="p", wait=True))
+        run_knowop(_spec(tmp_path, profile="p", wait=True, timeout_seconds=1.0))
 
     assert raised.value.session_log is None
 

@@ -1,11 +1,11 @@
 """Configgle recipe for one reusable benchmark topic.
 
 Configgle owns the parts of a benchmark that may be varied between runs:
-which factual manifest to bind, and the injected execution adapters. Identity,
-categories, panels, cases, splits, provenance, acquisition, and source locks
-remain plain manifest data loaded separately with Treekle. This module does
-not represent a resolved benchmark or execute one; evaluation owns panel and
-split selection.
+which factual manifest to bind, which suite or panels this use measures, and
+the injected execution adapters. Identity, categories, panels, cases, splits,
+provenance, acquisition, and source locks remain plain manifest data loaded
+separately with Treekle. This module does not represent a resolved benchmark
+or execute one.
 """
 
 from __future__ import annotations
@@ -41,8 +41,16 @@ class Benchmark:
         )
         """Panel adapter bindings keyed by qualified or local panel identity."""
 
+        suite: str | None = None
+        """Optional factual suite this use of the benchmark measures."""
+
+        selected_panels: tuple[str, ...] = ()
+        """Optional panel identities to measure; empty means every selected panel."""
+
     def __init__(self, config: Config) -> None:
         self.facts = config.facts
+        self.suite = config.suite
+        self.selected_panels = config.selected_panels
         self.panels = {name: item.make() for name, item in config.panels.items()}
         if any(not name.strip() for name in self.panels):
             raise ValueError(

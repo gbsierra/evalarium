@@ -34,6 +34,8 @@ def test_benchmark_constructs_panel_bindings() -> None:
     benchmark = config.make()
 
     assert benchmark.facts == Path("facts.json")
+    assert benchmark.suite is None
+    assert benchmark.selected_panels == ()
     assert list(benchmark.panels) == ["c/p"]
     assert isinstance(benchmark.panels["c/p"].case_provider, ManifestCaseProvider)
 

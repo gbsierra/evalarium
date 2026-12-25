@@ -3,8 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, MutableMapping, Sequence
-from dataclasses import field, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -12,9 +11,12 @@ import hashlib
 import inspect
 import uuid
 
-from configgle import Fig, Makeable
-from treekle import PlainTree, from_plain, to_plain
+from configgle import Fig
+from treekle import PlainTree, json_dumps
 
+from evalarium.experimental.gabriel.campaigns.core.execution.inputs import (
+    declared_input_paths,
+)
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.lifecycle import (
     run_target_phases,
 )
@@ -26,7 +28,6 @@ from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results imp
 )
 from evalarium.experimental.gabriel.evals.core.definition.evaluation import (
     Evaluation as EvaluationDefinition,
-    config_digest,
 )
 from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
     CandidateManifest,
@@ -36,45 +37,38 @@ from evalarium.experimental.gabriel.evals.core.evidence.runs import (
     EvaluationRun,
     aggregate_status,
 )
-from evalarium.experimental.gabriel.evals.core.execution.contracts import (
-    CandidateExecutorProtocol,
-    CollectorProtocol,
-    ExecutorProtocol,
+from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
+    BenchmarkRunExecutor,
 )
 from evalarium.experimental.gabriel.evals.core.execution.plan import ExecutionPlan
 from evalarium.experimental.gabriel.lib.files import sha256
+from evalarium.experimental.gabriel.shared.prompts import (
+    render_prompts,
+)
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from evalarium.experimental.gabriel.campaigns.core.definition.campaign import (
         Campaign,
-    )
-    from evalarium.experimental.gabriel.campaigns.core.definition.prompts import (
-        Prompt,
     )
     from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import (
         RunReceipt,
     )
     from evalarium.experimental.gabriel.shared.runtime import (
-        TrackinizerTarget,
+        TrackinizerGraph,
     )
 
 
-def _prompt_parts(prompt: Prompt | None) -> list[tuple[Path, str]]:
-    """Return one prompt value in the renderer's common source format."""
-    if prompt is None:
-        return []
-    return [(block.path, block.separator_before) for block in prompt.blocks]
-
-
 class NoOpExecutor:
-    """Default dry-run executor returning a skipped ExecutionResult."""
+    """Test executor that returns a configured result without native work."""
 
     class Config(Fig["NoOpExecutor"]):
-        status: str = "dry_run"
+        status: str = "complete"
         """Status written to the emitted ExecutionResult."""
 
-        note: str = "No executor injected; dry-run only."
+        note: str = "No native work submitted."
         """Diagnostic message recorded on the result."""
 
     def __init__(self, config: Config) -> None:
@@ -88,7 +82,7 @@ class NoOpExecutor:
         run_id: str,
         plan: ExecutionPlan | None = None,
     ) -> ExecutionResult:
-        """Return a dry-run result without invoking native tools.
+        """Return a configured result without invoking native tools.
 
         Args:
           eval_run: The evaluation.
@@ -138,223 +132,53 @@ class PassthroughCollector:
         return execution
 
 
-class CampaignBenchmarkPipelineExecutor:
-    """Sequence an independent campaign executor and benchmark executor.
-
-    This is the evaluation-owned composition boundary. Campaign adapters still
-    own swarm/native execution, benchmark adapters still own panel execution
-    and scoring, and this class only transfers the campaign result between
-    them and merges their normalized receipts.
-    """
-
-    class Config(Fig["CampaignBenchmarkPipelineExecutor"]):
-        campaigns: MutableMapping[str, Makeable[ExecutorProtocol]] = field(
-            default_factory=dict[str, Makeable[ExecutorProtocol]],
-        )
-        """Named campaign executors, run in insertion or declared order."""
-
-        benchmarks: MutableMapping[str, Makeable[ExecutorProtocol]] = field(
-            default_factory=dict[str, Makeable[ExecutorProtocol]],
-        )
-        """Named benchmark executors, run after the campaign stages."""
-
-        campaign_order: tuple[str, ...] = ()
-        """Optional explicit order for campaign names."""
-
-        benchmark_order: tuple[str, ...] = ()
-        """Optional explicit order for benchmark names."""
-
-        run_benchmark_after_campaign_failure: bool = False
-        """Whether the benchmark should run after a failed campaign stage."""
-
-    def __init__(self, config: Config) -> None:
-        if not config.campaigns or not config.benchmarks:
-            raise ValueError(
-                "campaign-benchmark pipeline requires campaigns and benchmarks",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            )
-        self.campaigns = {
-            name: executor.make() for name, executor in config.campaigns.items()
-        }
-        self.benchmarks = {
-            name: executor.make() for name, executor in config.benchmarks.items()
-        }
-        self.campaign_order = config.campaign_order or tuple(self.campaigns)
-        self.benchmark_order = config.benchmark_order or tuple(self.benchmarks)
-        unknown_campaigns = set(self.campaign_order) - set(self.campaigns)
-        unknown_benchmarks = set(self.benchmark_order) - set(self.benchmarks)
-        if unknown_campaigns or unknown_benchmarks:
-            raise ValueError("pipeline order names must refer to configured stages")
-        self.run_benchmark_after_campaign_failure = (
-            config.run_benchmark_after_campaign_failure
-        )
-
-    def execute(
-        self,
-        eval_run: Evaluation,
-        *,
-        run_id: str,
-        plan: ExecutionPlan | None = None,
-    ) -> ExecutionResult:
-        """Run the campaign, then the benchmark against its candidate.
-
-        Args:
-          eval_run: The evaluation.
-          run_id: The run.
-          plan: The prepared plan; prepared here when not given.
-
-        Returns:
-          result: All stage outputs, keyed by campaign or benchmark name.
-
-        """
-        resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
-        campaign_results: dict[str, ExecutionResult] = {}
-        for name in self.campaign_order:
-            result = self.campaigns[name].execute(
-                eval_run,
-                run_id=run_id,
-                plan=resolved_plan,
-            )
-            campaign_results[name] = result
-            if (
-                result.status not in {"complete", "dry_run"}
-                and not self.run_benchmark_after_campaign_failure
-            ):
-                return _merge_stage_results(
-                    campaign_results=campaign_results,
-                    benchmark_results={},
-                    run_id=run_id,
-                    status=result.status,
-                    failure_reason=result.failure_reason,
-                )
-
-        final_campaign_name = self.campaign_order[-1]
-        candidate_manifests = {
-            name: CandidateManifest.from_execution(
-                evaluation_id=eval_run.name,
-                campaign=name,
-                run_id=result.run_id or run_id,
-                execution=result,
-            ).as_dict()
-            for name, result in campaign_results.items()
-        }
-        candidate = {
-            "candidate_manifests": candidate_manifests,
-            "candidate_manifest": candidate_manifests[final_campaign_name],
-        }
-        benchmark_results: dict[str, ExecutionResult] = {}
-        for name in self.benchmark_order:
-            executor = self.benchmarks[name]
-            benchmark_results[name] = (
-                executor.execute_with_candidate(
-                    eval_run,
-                    run_id=run_id,
-                    plan=resolved_plan,
-                    candidate=candidate,
-                )
-                if isinstance(executor, CandidateExecutorProtocol)
-                else executor.execute(eval_run, run_id=run_id, plan=resolved_plan)
-            )
-        all_results = (*campaign_results.values(), *benchmark_results.values())
-        status = (
-            "failed"
-            if any(result.status == "failed" for result in all_results)
-            else (
-                "complete"
-                if all(
-                    result.status in {"complete", "dry_run"}
-                    for result in all_results
-                )
-                else "incomplete"
-            )
-        )
-        failure_reason = next(
-            (
-                result.failure_reason
-                for result in reversed(all_results)
-                if result.failure_reason
-            ),
-            None,
-        )
-        return ExecutionResult(
-            status=status,
-            artifacts=_stage_values(campaign_results, benchmark_results, "artifacts"),
-            metrics=_stage_values(campaign_results, benchmark_results, "metrics"),
-            diagnostics=_stage_values(
-                campaign_results,
-                benchmark_results,
-                "diagnostics",
-            ),
-            failure_reason=failure_reason,
-            native_ids=_stage_values(campaign_results, benchmark_results, "native_ids"),
-            native_revisions=_stage_values(
-                campaign_results,
-                benchmark_results,
-                "native_revisions",
-            ),
-            input_digests={
-                name: digest
-                for result in all_results
-                for name, digest in result.input_digests.items()
-            },
-            run_id=run_id,
-        )
-
-
-def _stage_values(
-    campaigns: Mapping[str, ExecutionResult],
-    benchmarks: Mapping[str, ExecutionResult],
-    attribute: str,
-) -> dict[str, PlainTree]:
-    """Group one result field by campaign and benchmark stage name."""
-    return {
-        "campaigns": {
-            name: dict(getattr(result, attribute))
-            for name, result in campaigns.items()
-        },
-        "benchmarks": {
-            name: dict(getattr(result, attribute))
-            for name, result in benchmarks.items()
-        },
-    }
-
-
-def _merge_stage_results(
+def _merge_results(
+    campaign: ExecutionResult,
+    benchmark: ExecutionResult,
     *,
-    campaign_results: Mapping[str, ExecutionResult],
-    benchmark_results: Mapping[str, ExecutionResult],
     run_id: str,
-    status: str,
-    failure_reason: str | None,
 ) -> ExecutionResult:
-    """Build a partial result when a campaign stage stops the pipeline."""
-    all_results = (*campaign_results.values(), *benchmark_results.values())
+    """Combine one campaign result and one benchmark result."""
+    statuses = (campaign.status, benchmark.status)
+    if "failed" in statuses:
+        status = "failed"
+    elif all(item in {"complete", "completed", "dry_run"} for item in statuses):
+        status = "dry_run" if "dry_run" in statuses else "complete"
+    else:
+        status = "incomplete"
+    failure_reason = benchmark.failure_reason or campaign.failure_reason
     return ExecutionResult(
         status=status,
-        artifacts=_stage_values(campaign_results, benchmark_results, "artifacts"),
-        metrics=_stage_values(campaign_results, benchmark_results, "metrics"),
-        diagnostics=_stage_values(campaign_results, benchmark_results, "diagnostics"),
-        failure_reason=failure_reason,
-        native_ids=_stage_values(campaign_results, benchmark_results, "native_ids"),
-        native_revisions=_stage_values(
-            campaign_results,
-            benchmark_results,
-            "native_revisions",
-        ),
-        input_digests={
-            name: digest
-            for result in all_results
-            for name, digest in result.input_digests.items()
+        artifacts={**campaign.artifacts, **benchmark.artifacts},
+        metrics={**campaign.metrics, **benchmark.metrics},
+        diagnostics={
+            "campaign": dict(campaign.diagnostics),
+            "benchmark": dict(benchmark.diagnostics),
         },
+        failure_reason=failure_reason,
+        native_ids={**campaign.native_ids, **benchmark.native_ids},
+        native_revisions={**campaign.native_revisions, **benchmark.native_revisions},
+        input_digests={**campaign.input_digests, **benchmark.input_digests},
         run_id=run_id,
     )
 
 
-class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
-    """Executable evaluation protocol built around Configgle & Treekle.
+def config_digest(config: EvaluationDefinition.Config) -> str:
+    """Return the deterministic digest of an evaluation definition."""
+    encoded = json_dumps(
+        config,
+        target=EvaluationDefinition.Config,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(encoded.encode()).hexdigest()
 
-    An evaluation composes named campaigns and named benchmarks. Campaign- and
-    benchmark-specific execution remains available through injected executors;
-    the evaluation itself is the composition boundary.
+
+class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
+    """Executable evaluation protocol built around Configgle and Treekle.
+
+    An evaluation composes named campaigns and named benchmarks. ``run()``
+    executes the pieces the config declared.
     """
 
     # The Configgle definition lives in ``core.definition``.  Keeping this
@@ -392,7 +216,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             )
         self.runtime = config.runtime.make()
         self.sagent = self.runtime.sagent
-        self.budget = config.budget.make()
+        self.budget = self.runtime.budget
         self.candidate = dict(config.candidate)
         self.integrations = tuple(item.make() for item in config.integrations)
         self.executor = config.executor.make() if config.executor is not None else None
@@ -401,29 +225,20 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             if config.collector is not None
             else PassthroughCollector.Config().make()
         )
-        self.target_name = config.target_name
-        lifecycle_for = getattr(self.executor, "lifecycle_for", None)
+        self.target = self.runtime.target
+        session_executor = self.executor if self.launches_sagent else None
+        lifecycle_for = getattr(session_executor, "lifecycle_for", None)
         self.lifecycle = lifecycle_for(self) if callable(lifecycle_for) else None
         self.lifecycle_phases = tuple(
-            getattr(self.executor, "lifecycle_phases", ())
+            getattr(session_executor, "lifecycle_phases", ()),
         )
         self.prompt = config.prompt.make() if config.prompt is not None else None
         self.output_dir = output_dir
-        if (
-            self.target_name is not None
-            and self.runtime.targets
-            and self.target_name not in self.runtime.targets
-        ):
-            raise ValueError(
-                f"evaluation {self.name!r} selects unknown target "
-                f"{self.target_name!r}",
-            )
 
     @classmethod
     def config_digest(cls, config: Evaluation.Config) -> str:
         """Return the canonical digest of an evaluation configuration."""
         return config_digest(config)
-
 
     @property
     def primary_campaign(self) -> Campaign | None:
@@ -431,17 +246,24 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         return next(iter(self.campaigns.values()), None)
 
     @property
-    def selected_target(self) -> TrackinizerTarget | None:
-        """The Trackinizer target selected by this evaluation, if any."""
-        if self.target_name is None:
-            return None
-        return self.runtime.targets.get(self.target_name)
+    def launches_sagent(self) -> bool:
+        """Return whether this evaluation starts a Sagent session."""
+        if self.campaigns:
+            return True
+        executor = self.executor
+        return executor is not None and not isinstance(executor, BenchmarkRunExecutor)
+
+    @property
+    def selected_target(self) -> TrackinizerGraph | None:
+        """The Trackinizer target owned by this evaluation, if any."""
+        return self.target
 
     def render_prompt(self) -> tuple[str, tuple[str, ...], str | None]:
         """Compose the ordered prompt sources and hash them.
 
-        The campaign prompt comes first, then the evaluation prompt; a missing
-        file is skipped.
+        The evaluation prompt is the complete rendered prompt when it is set.
+        Campaign prompts are used only when the evaluation declares none. A
+        missing file is skipped.
 
         Returns:
           rendered: The composed prompt.
@@ -449,22 +271,19 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
           digest: Its SHA-256 digest, or ``None`` when empty.
 
         """
-        parts: list[tuple[Path, str]] = []
-        for campaign in self.campaigns.values():
-            parts.extend(_prompt_parts(campaign.prompt))
         if self.prompt is not None:
-            parts.extend(_prompt_parts(self.prompt))
-        chunks: list[str] = []
-        sources: list[str] = []
-        for path, separator in parts:
-            if path.is_file():
-                text = path.read_bytes().decode()
-                chunks.append(separator + text if chunks else text)
-                sources.append(str(path))
-        if not chunks:
+            rendered, sources = render_prompts(self.prompt)
+        else:
+            rendered, sources = render_prompts(
+                *(campaign.prompt for campaign in self.campaigns.values()),
+            )
+        if not rendered:
             return "", (), None
-        rendered = "".join(chunks)
-        return rendered, tuple(sources), hashlib.sha256(rendered.encode()).hexdigest()
+        return (
+            rendered,
+            tuple(str(path) for path in sources),
+            hashlib.sha256(rendered.encode()).hexdigest(),
+        )
 
     def compute_input_digests(self) -> dict[str, str]:
         """Hash readable campaign and evaluation provenance files.
@@ -479,7 +298,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         """
         paths = list(self.config.inputs)
         for campaign in self.campaigns.values():
-            paths.extend(campaign.declared_input_paths())
+            paths.extend(declared_input_paths(campaign.input_manifest))
         digests: dict[str, str] = {}
         for path in dict.fromkeys(paths):
             if not path.is_file():
@@ -527,6 +346,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         Args:
           run_id: The run.
           native_revisions: The pinned native checkouts' revisions.
+          output_dir: Directory for this run's plan outputs.
 
         Returns:
           plan: The rendered prompt, digests, environments, and limits; each
@@ -537,7 +357,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         try:
             launcher_env = self.runtime.local_launcher_environment()
         except ValueError:
-            launcher_env = dict(self.runtime.config.launcher_environment)
+            launcher_env = dict(self.runtime.launcher_environment)
         plan = ExecutionPlan(
             campaigns=self.campaigns,
             run_id=run_id,
@@ -551,13 +371,10 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             skill_sources=tuple(str(path) for path in self.declared_skill_paths()),
             skill_digests=self.compute_skill_digests(),
             launcher_env=launcher_env,
-            session_env=dict(self.runtime.knowop.config.session_environment),
-            timeout_seconds=self.budget.bounded_duration(
-                self.runtime.values.get("time_limit"),
-            ),
+            session_env=dict(self.runtime.knowop.session_environment),
+            timeout_seconds=self.budget.session_limit(),
             native_revisions=dict(native_revisions or {}),
             native_runtimes=dict(self.runtime.native_runtimes),
-            runtime_values=dict(self.runtime.values),
             selected_target=self.selected_target,
             input_digests=self.compute_input_digests(),
             candidate=self.candidate,
@@ -596,17 +413,19 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
 
         Args:
           run_id: The run; generated from the evaluation when not given.
+          output_dir: Directory to write the local receipt.
 
         Returns:
-          receipt: The run's outcome, its provenance holding the config,
-            prompt and skill digests, and lifecycle evidence; also written to
-            the output directory when one is set.
+          receipt: The run's local control record, its provenance holding
+            config hashes and prompt and skill digests; also written to the
+            output directory when one is set.
 
         """
-        if self.executor is None:
+        if self.launches_sagent and self.executor is None:
             raise ValueError(
-                "evaluation.run() requires an executor; use Evaluation.validate() "
-                "to inspect a configuration without executing it",
+                "evaluation.run() requires an executor when it starts Sagent; "
+                "use Evaluation.validate() to inspect a configuration without "
+                "executing it",
             )
         resolved_run_id = run_id or f"{self.name}-{uuid.uuid4().hex[:8]}"
         native_revisions: dict[str, str] = {}
@@ -634,16 +453,13 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         evidence_dir = plan.output_dir / "lifecycle"
         lifecycle = run_target_phases(self.lifecycle, pre, evidence_dir=evidence_dir)
         try:
-            if "plan" in inspect.signature(self.executor.execute).parameters:
-                execution = self.executor.execute(self, run_id=plan.run_id, plan=plan)
-            else:
-                execution = self.executor.execute(self, run_id=plan.run_id)
+            execution = self._execute_declared(plan)
         finally:
             lifecycle.update(
                 run_target_phases(self.lifecycle, post, evidence_dir=evidence_dir),
             )
         collected_artifacts = lifecycle.get("collect_artifacts")
-        if collected_artifacts:
+        if collected_artifacts is not None:
             execution = replace(
                 execution,
                 artifacts={
@@ -656,13 +472,14 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             execution=execution,
             run_id=resolved_run_id,
         ).to_receipt(
-            campaign_id=(self.primary_campaign.name if self.primary_campaign else self.name),
+            campaign_id=(
+                self.primary_campaign.name if self.primary_campaign else self.name
+            ),
             evaluation_id=self.name,
             run_id=resolved_run_id,
         )
         provenance: dict[str, PlainTree] = {
             **receipt.provenance,
-            "config": from_plain(to_plain(self.config), dict[str, PlainTree]),
             "base_config_sha256": plan.base_config_sha256,
             "resolved_config_sha256": plan.resolved_config_sha256,
         }
@@ -674,8 +491,6 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             provenance["skill_sources"] = list(plan.skill_sources)
         if plan.skill_digests:
             provenance["skill_digests"] = dict(plan.skill_digests)
-        if lifecycle:
-            provenance["lifecycle"] = dict(lifecycle)
         if (
             self.sagent.model_provider is not None
             and self.sagent.model_provider != ""
@@ -696,6 +511,74 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             final_receipt.write(effective_output_dir / f"{resolved_run_id}.json")
         return final_receipt
 
+    def _execute_declared(self, plan: ExecutionPlan) -> ExecutionResult:
+        """Run the Sagent session and benchmarks declared on this evaluation."""
+        session_result: ExecutionResult | None = None
+        if self.launches_sagent:
+            session_result = self._execute_session(plan)
+            if self.benchmarks and session_result.status not in {
+                "complete",
+                "completed",
+                "dry_run",
+            }:
+                return session_result
+        if not self.benchmarks:
+            if session_result is None:
+                raise ValueError(
+                    "eval must compose at least one campaign or benchmark",
+                )
+            return session_result
+        candidate = dict(self.candidate)
+        if session_result is not None:
+            candidate["candidate_manifest"] = CandidateManifest.from_execution(
+                evaluation_id=self.name,
+                campaign=(
+                    self.primary_campaign.name
+                    if self.primary_campaign is not None
+                    else self.name
+                ),
+                run_id=session_result.run_id or plan.run_id,
+                execution=session_result,
+            ).as_dict()
+        benchmark_executor = self._benchmark_executor()
+        if session_result is not None and session_result.status == "dry_run":
+            benchmark_result = ExecutionResult(
+                status="dry_run",
+                diagnostics={
+                    "note": "benchmark execution skipped after a dry-run session",
+                },
+                run_id=plan.run_id,
+            )
+        else:
+            benchmark_result = benchmark_executor.execute(
+                self,
+                run_id=plan.run_id,
+                plan=plan,
+                candidate=candidate,
+            )
+        if session_result is None:
+            return benchmark_result
+        return _merge_results(
+            session_result,
+            benchmark_result,
+            run_id=plan.run_id,
+        )
+
+    def _execute_session(self, plan: ExecutionPlan) -> ExecutionResult:
+        """Run the injected Sagent backend."""
+        executor = self.executor
+        if executor is None:
+            raise ValueError("evaluation that starts Sagent requires an executor")
+        if "plan" in inspect.signature(executor.execute).parameters:
+            return executor.execute(self, run_id=plan.run_id, plan=plan)
+        return executor.execute(self, run_id=plan.run_id)
+
+    def _benchmark_executor(self) -> BenchmarkRunExecutor:
+        """Return the injected benchmark runner, or the default runner."""
+        if isinstance(self.executor, BenchmarkRunExecutor):
+            return self.executor
+        return BenchmarkRunExecutor.Config().make()
+
 
 class EvaluationRunner:
     """Execute complete evaluations and aggregate their independent receipts.
@@ -708,19 +591,34 @@ class EvaluationRunner:
     @classmethod
     def run(
         cls,
-        configs: Sequence[Makeable[Evaluation.Config]],
+        configs: Sequence[Evaluation.Config],
         *,
         run_id_prefix: str = "evaluation",
         repetitions: int = 1,
         output_dir: Path | None = None,
     ) -> EvaluationRun:
-        """Execute each complete config and return one aggregate result."""
+        """Execute each complete config and return one aggregate result.
+
+        Args:
+          configs: Complete evaluation configs to run.
+          run_id_prefix: Prefix for each child run id.
+          repetitions: How many times to run each config.
+          output_dir: Directory for receipts; omitted writes nothing.
+
+        Returns:
+          result: The aggregate orchestration record.
+
+        """
         if repetitions < 1:
-            raise ValueError("repetitions must be positive")
+            raise ValueError(
+                "repetitions must be positive",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
+            )
         resolved = tuple(config.finalized() for config in configs)
         names = tuple(config.name for config in resolved)
         if len(set(names)) != len(names):
-            raise ValueError("evaluation names must be unique")
+            raise ValueError(
+                "evaluation names must be unique",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
+            )
         executions: list[EvaluationExecution] = []
         for config in resolved:
             evaluation = Evaluation(config, output_dir=output_dir)
@@ -770,45 +668,10 @@ class EvaluationRunner:
         return result
 
 
-def _plain_paths(value: PlainTree, prefix: str = "") -> dict[str, PlainTree]:
-    """Flatten a plain tree into its leaves, by dotted path."""
-    if isinstance(value, Mapping):
-        return {
-            path: leaf
-            for key, child in value.items()
-            for path, leaf in _plain_paths(
-                child,
-                f"{prefix}.{key}" if prefix else key,
-            ).items()
-        }
-    if isinstance(value, Sequence) and not isinstance(value, str):
-        return {
-            path: leaf
-            for index, child in enumerate(value)
-            for path, leaf in _plain_paths(child, f"{prefix}.{index}").items()
-        }
-    return {prefix: value}
-
-
-def _allowed_difference(path: str, override_paths: tuple[str, ...]) -> bool:
-    """Return whether an arm may differ at ``path``."""
-    return any(
-        path == override or path.startswith(f"{override}.")
-        for override in override_paths
-    )
-
-
-def _prefixed[V](prefix: str, values: Mapping[str, V]) -> dict[str, V]:
-    """Return ``values`` with each key prefixed by its stage."""
-    return {f"{prefix}.{key}": value for key, value in values.items()}
-
-
 __all__ = [
-    "CandidateExecutorProtocol",
-    "CollectorProtocol",
     "Evaluation",
     "EvaluationRunner",
-    "ExecutorProtocol",
     "NoOpExecutor",
     "PassthroughCollector",
+    "config_digest",
 ]

@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
-
-from treekle import PlainTree
 
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import ExecutionResult
 
@@ -22,17 +19,10 @@ class ExecutorProtocol(Protocol):
 
 
 @runtime_checkable
-class CandidateExecutorProtocol(ExecutorProtocol, Protocol):
-    """Executor that accepts a campaign-produced candidate manifest."""
-
-    def execute_with_candidate(self, eval_run: Evaluation, *, run_id: str, plan: ExecutionPlan, candidate: Mapping[str, PlainTree]) -> ExecutionResult: ...
-
-
-@runtime_checkable
 class CollectorProtocol(Protocol):
     """Component that normalizes an execution into the evaluation receipt."""
 
     def collect(self, eval_run: Evaluation, *, execution: ExecutionResult, run_id: str) -> ExecutionResult: ...
 
 
-__all__ = ["CandidateExecutorProtocol", "CollectorProtocol", "ExecutorProtocol"]
+__all__ = ["CollectorProtocol", "ExecutorProtocol"]

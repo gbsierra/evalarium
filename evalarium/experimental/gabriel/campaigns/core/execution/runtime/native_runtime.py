@@ -13,19 +13,39 @@ import hashlib
 import os
 import subprocess
 
-from evalarium.experimental.gabriel.campaigns.core.evidence.revisions import git_output
-
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
+    from pathlib import Path
 
     from evalarium.experimental.gabriel.shared.runtime import (
-        NativeRuntimeTarget,
+        NativeCheckout,
     )
 
 
+def git_output(root: Path, *args: str) -> bytes:
+    """Return the output of one ``git`` command run in a checkout.
 
-def validate_native_runtime(target: NativeRuntimeTarget) -> None:
+    Args:
+      root: The checkout.
+      *args: The git subcommand and its arguments.
+
+    Returns:
+      stdout: What the command printed.
+
+    Raises:
+      OSError: If git cannot run.
+      subprocess.CalledProcessError: If the command fails.
+
+    """
+    return subprocess.run(  # noqa: S603 -- Callers pass fixed git subcommands.
+        ["git", "-C", str(root), *args],  # noqa: S607 -- Git is found on PATH.
+        check=True,
+        capture_output=True,
+    ).stdout
+
+
+def validate_native_runtime(target: NativeCheckout) -> None:
     """Fail early when a manifest selects the wrong or incomplete checkout.
 
     Args:
@@ -39,14 +59,15 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
       ValueError: If imports are required without a python entrypoint.
 
     """
-    if not target.repository.is_dir():
+    repository = target.repository
+    if repository is None or not repository.is_dir():
         raise FileNotFoundError(
-            f"native runtime repository does not exist: {target.repository}",
+            f"native runtime repository does not exist: {repository}",
         )
     try:
-        head = git_output(target.repository, "rev-parse", "HEAD").decode().strip()
+        head = git_output(repository, "rev-parse", "HEAD").decode().strip()
         untracked = git_output(
-            target.repository,
+            repository,
             "ls-files",
             "--others",
             "--exclude-standard",
@@ -59,7 +80,7 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
         raise RuntimeError(
             f"{target.owner} revision mismatch: {head} != {target.revision}",
         )
-    _check_dirty(target, untracked.splitlines())
+    _check_dirty(target, repository, untracked.splitlines())
     for kind, path in (("executable", target.executable), ("python", target.python)):
         if path is not None and not path.is_file():
             raise FileNotFoundError(f"{target.owner} {kind} does not exist: {path}")
@@ -67,7 +88,7 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
         _check_imports(target)
 
 
-def validate_native_runtimes(targets: Mapping[str, NativeRuntimeTarget]) -> None:
+def validate_native_runtimes(targets: Mapping[str, NativeCheckout]) -> None:
     """Validate every declared native runtime checkout.
 
     Args:
@@ -115,13 +136,16 @@ def require_capabilities(
 
 
 __all__ = [
+    "git_output",
     "require_capabilities",
     "validate_native_runtime",
     "validate_native_runtimes",
 ]
 
 
-def _check_dirty(target: NativeRuntimeTarget, untracked: list[str]) -> None:
+def _check_dirty(
+    target: NativeCheckout, repository: Path, untracked: list[str]
+) -> None:
     """Allow only untracked files under the allowed prefixes, and approved changes."""
     unexpected = [
         path
@@ -138,7 +162,7 @@ def _check_dirty(target: NativeRuntimeTarget, untracked: list[str]) -> None:
             f"{target.owner} dirty runtime has untracked files: {', '.join(unexpected)}",
         )
         # pragma: no mutate end
-    patch = git_output(target.repository, "diff", "--binary", "HEAD")
+    patch = git_output(repository, "diff", "--binary", "HEAD")
     if not patch:
         return
     if not target.allow_dirty:
@@ -155,7 +179,7 @@ def _check_dirty(target: NativeRuntimeTarget, untracked: list[str]) -> None:
         )
 
 
-def _check_imports(target: NativeRuntimeTarget) -> None:
+def _check_imports(target: NativeCheckout) -> None:
     """Import the required modules with the runtime's own interpreter."""
     if target.python is None:
         raise ValueError(f"{target.owner} imports require a python entrypoint")
@@ -170,7 +194,7 @@ def _check_imports(target: NativeRuntimeTarget) -> None:
             [str(target.python), "-c", "import " + ", ".join(target.imports)],
             # From the checkout, so the caller's folder cannot shadow the
             # declared source paths through ``sys.path[0]``.
-            cwd=str(target.repository),
+            cwd=str(target.repository) if target.repository is not None else None,
             env=environment,
             check=False,  # pragma: no mutate[truthiness] -- Only falsity matters.
             capture_output=True,

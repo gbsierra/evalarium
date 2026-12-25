@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RunReceipt:
-    """Execution facts, kept separate from scientific interpretation."""
+    """Local control record for one campaign or evaluation run."""
 
     campaign_id: str
     run_id: str
@@ -80,7 +80,11 @@ class RunReceipt:
           receipt: The receipt.
 
         """
-        return from_plain({key: data[key] for key in data if key != "schema"}, cls)
+        return from_plain(
+            {key: data[key] for key in data if key != "schema"},
+            cls,
+            allow_imports=False,
+        )
 
     def write(self, destination: Path) -> Path:
         """Write this receipt as JSON.
@@ -92,7 +96,7 @@ class RunReceipt:
           path: The resolved file written.
 
         """
-        return write_json(destination, self.as_dict())
+        return write_json(destination, self.as_dict(), target=dict[str, PlainTree])
 
 
 def load_receipts(directory: Path) -> tuple[RunReceipt, ...]:

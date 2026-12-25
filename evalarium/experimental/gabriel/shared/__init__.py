@@ -1,1 +1,1 @@
-"""Shared runtime and validation support for Gabriel experiments."""
+"""Shared prompts, runtime, and validation support for Gabriel experiments."""

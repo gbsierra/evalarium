@@ -9,19 +9,24 @@ from treekle import PlainTree, json_loads
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
-    Benchmark,
-)
+from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
 from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import RunReceipt
+from evalarium.experimental.gabriel.campaigns.core.execution.runtime import launch
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.launch import (
+    apply_local_machine_paths,
     main,
     run_factory,
 )
-from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import NoOpExecutor
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
+    Evaluation,
+    NoOpExecutor,
+)
 from evalarium.experimental.gabriel.shared.runtime import (
-    KnowOpRuntime,
-    RuntimeBinding,
+    EvaluationRuntime,
+    KnowOpSession,
+    NativeCheckout,
+    TrackinizerGraph,
+    load_local_runtime,
 )
 
 
@@ -37,7 +42,7 @@ def evaluation() -> Evaluation.Config:
     config = Evaluation.Config()
     config.name = "eval"
     config.objective = "Measure."
-    config.benchmarks["c"] = Benchmark.Config()
+    config.campaigns["c"] = Campaign.Config(name="c")
     config.executor = NoOpExecutor.Config()
     return config
 
@@ -50,30 +55,46 @@ def other_evaluation() -> Evaluation.Config:
 
 
 def hosted_evaluation() -> Evaluation.Config:
-    """Return ``evaluation`` whose KnowOp runtime already names a host."""
+    """Return ``evaluation`` with a KnowOp profile and no machine host."""
     config = evaluation()
-    knowop = KnowOpRuntime.Config()
-    knowop.host = "preset"
-    runtime = RuntimeBinding.Config()
+    knowop = KnowOpSession.Config()
+    knowop.profile = "p"
+    runtime = EvaluationRuntime.Config()
     runtime.knowop = knowop
     config.runtime = runtime
     return config
 
 
 def unmanaged_runtime() -> Evaluation.Config:
-    """Return an evaluation whose runtime is not a ``RuntimeBinding.Config``."""
+    """Return an evaluation whose runtime is not a ``EvaluationRuntime.Config``."""
     config = evaluation()
     config.runtime = InlineConfig(_binding)
     return config
 
 
-def _binding() -> RuntimeBinding:
-    return RuntimeBinding.Config().make()
+def _binding() -> EvaluationRuntime:
+    return EvaluationRuntime.Config().make()
 
 
-def not_an_evaluation() -> KnowOpRuntime.Config:
+def not_an_evaluation() -> KnowOpSession.Config:
     """Return a config of the wrong kind."""
-    return KnowOpRuntime.Config()
+    return KnowOpSession.Config()
+
+
+def native_evaluation() -> Evaluation.Config:
+    """Return an evaluation with native runtimes and a named target."""
+    config = evaluation()
+    runtime = EvaluationRuntime.Config()
+    for owner in ("knowop", "sagent", "priml", "baseline"):
+        native = NativeCheckout.Config()
+        native.owner = owner
+        native.revision = "declared"
+        runtime.native_runtimes[owner] = native
+    config.runtime = runtime
+    target = TrackinizerGraph.Config()
+    target.name = "baseline"
+    runtime.target = target
+    return config
 
 
 def test_a_factory_runs_and_reports(tmp_path: Path) -> None:
@@ -85,16 +106,15 @@ def test_a_factory_runs_and_reports(tmp_path: Path) -> None:
     )
 
     assert (receipt.status, receipt.run_id, receipt.eval_id) == (
-        "dry_run",
+        "complete",
         "r",
         "eval",
     )
     written = json_loads((tmp_path / "r.json").read_text(), dict[str, PlainTree])
     assert written["run_id"] == "r"
     assert not (tmp_path / "report.json").exists()
-    provenance = receipt.provenance["config"]
-    assert isinstance(provenance, dict)
-    assert provenance["objective"] == "Changed."
+    assert "config" not in receipt.provenance
+    assert isinstance(receipt.provenance["resolved_config_sha256"], str)
 
 
 def test_a_run_without_an_output_writes_nothing(
@@ -105,39 +125,40 @@ def test_a_run_without_an_output_writes_nothing(
 
     receipt = run_factory(f"{_HERE}.evaluation", run_id="r")
 
-    assert receipt.status == "dry_run"
+    assert receipt.status == "complete"
     assert list(tmp_path.iterdir()) == []
 
 
-def test_local_runtime_values_join_the_runtime(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_local_runtime_host_joins_the_runtime(tmp_path: Path) -> None:
     local = tmp_path / "runtime.local.json"
     local.write_text(json.dumps({"KNOWOP_HOST": "h", "extra": "x"}), encoding="utf-8")
+    made = Evaluation(evaluation())
 
-    assert (
-        main([f"{_HERE}.evaluation", "--local-runtime", str(local), "--print-only"])
-        == 0
-    )
+    apply_local_machine_paths(made, load_local_runtime(local))
 
-    printed = capsys.readouterr().out
-    assert "host='h'" in printed
-    assert "'extra': 'x'" in printed
+    assert made.runtime.knowop.host == "h"
 
 
-def test_a_local_runtime_without_a_host_keeps_the_runtime_host(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_a_local_runtime_without_a_host_leaves_the_host_empty(tmp_path: Path) -> None:
     local = tmp_path / "runtime.local.json"
     local.write_text(json.dumps({"extra": "x"}), encoding="utf-8")
+    made = Evaluation(hosted_evaluation())
 
-    main([f"{_HERE}.hosted_evaluation", "--local-runtime", str(local), "--print-only"])
+    apply_local_machine_paths(made, load_local_runtime(local))
 
-    printed = capsys.readouterr().out
-    assert "'extra': 'x'" in printed
-    assert "host='preset'" in printed
+    assert made.runtime.knowop.host == ""
+    assert made.runtime.knowop.profile == "p"
+
+
+def test_a_filled_host_is_kept_over_the_local_host(tmp_path: Path) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(json.dumps({"KNOWOP_HOST": "h"}), encoding="utf-8")
+    made = Evaluation(hosted_evaluation())
+    made.runtime.knowop.host = "preset"
+
+    apply_local_machine_paths(made, load_local_runtime(local))
+
+    assert made.runtime.knowop.host == "preset"
 
 
 def test_local_runtime_values_skip_an_unmanaged_runtime(
@@ -179,17 +200,34 @@ def test_the_cli_help_shows_the_module_doc_and_override_syntax(
     assert "--override PATH=VALUE" in printed
 
 
+def test_the_cli_help_survives_a_missing_module_doc(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    original = launch.__doc__
+    launch.__doc__ = None  # pyrefly: ignore[bad-assignment] -- CLI help falls back when a module has no docstring.
+    try:
+        with pytest.raises(SystemExit) as exited:
+            main(["--help"])
+        assert exited.value.code == 0
+        printed = capsys.readouterr().out
+        assert "XXXX" not in printed
+        assert "--override PATH=VALUE" in printed
+    finally:
+        launch.__doc__ = original
+
+
 def test_a_factory_reads_its_local_runtime(tmp_path: Path) -> None:
     local = tmp_path / "runtime.local.json"
     local.write_text(json.dumps({"extra": "x"}), encoding="utf-8")
 
     receipt = run_factory(f"{_HERE}.evaluation", local_runtime=local, run_id="r")
+    baseline = run_factory(f"{_HERE}.evaluation", run_id="baseline")
 
-    config = receipt.provenance["config"]
-    assert isinstance(config, dict)
-    runtime = config["runtime"]
-    assert isinstance(runtime, dict)
-    assert runtime["values"] == {"extra": "x"}
+    assert "config" not in receipt.provenance
+    assert (
+        receipt.provenance["resolved_config_sha256"]
+        == baseline.provenance["resolved_config_sha256"]
+    )
 
 
 def test_a_factory_does_not_interpret_earlier_runs(tmp_path: Path) -> None:
@@ -205,6 +243,28 @@ def test_a_factory_does_not_interpret_earlier_runs(tmp_path: Path) -> None:
     run_factory(f"{_HERE}.evaluation", output_dir=tmp_path, run_id="r")
 
     assert not (tmp_path / "report.json").exists()
+
+
+def test_the_cli_prints_a_catalog_factory_with_overrides(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    factory = (
+        "evalarium.experimental.gabriel.evals.catalog."
+        "systemone_aircopbench.experiments.baseline"
+    )
+    status = main(
+        [
+            factory,
+            "--print-only",
+            "--override",
+            "runtime.budget.max_cost_usd=2.5",
+        ],
+    )
+
+    printed = capsys.readouterr().out
+    assert status == 0
+    assert "systemone-aircopbench-baseline" in printed
+    assert "2.5" in printed
 
 
 def test_the_cli_runs_a_factory(
@@ -224,21 +284,97 @@ def test_the_cli_runs_a_factory(
     )
 
     assert status == 0
-    assert capsys.readouterr().out == "dry_run: eval=eval run_id=r\n"
+    assert capsys.readouterr().out == "complete: eval=eval run_id=r\n"
     written = json_loads((tmp_path / "r.json").read_text(), dict[str, PlainTree])
     provenance = written["provenance"]
     assert isinstance(provenance, dict)
-    config = provenance["config"]
-    assert isinstance(config, dict)
-    assert config["objective"] == "Changed."
+    assert "config" not in provenance
+    assert isinstance(provenance["resolved_config_sha256"], str)
 
 
 def test_a_factory_must_build_an_evaluation() -> None:
     with pytest.raises(
         TypeError,
-        match=r"returned KnowOpRuntime\.Config, expected Evaluation\.Config",
+        match=r"returned KnowOpSession\.Config, expected Evaluation\.Config",
     ):
         run_factory(f"{_HERE}.not_an_evaluation")
+
+
+def test_a_local_scratch_dir_becomes_the_output_dir(tmp_path: Path) -> None:
+    scratch = tmp_path / "scratch"
+    local = tmp_path / "runtime.local.json"
+    local.write_text(json.dumps({"scratch_dir": str(scratch)}), encoding="utf-8")
+
+    receipt = run_factory(
+        f"{_HERE}.evaluation",
+        local_runtime=local,
+        run_id="r",
+    )
+
+    assert receipt.run_id == "r"
+    assert (scratch / "r.json").is_file()
+
+
+def test_local_runtime_overlays_native_and_target_paths(tmp_path: Path) -> None:
+    knowop_repo = tmp_path / "knowop"
+    sagent_python = tmp_path / "sagent-python"
+    priml_exec = tmp_path / "priml-bin"
+    trackinizer_repo = tmp_path / "trackinizer"
+    local = tmp_path / "runtime.local.json"
+    local.write_text(
+        json.dumps(
+            {
+                "knowop": {
+                    "repository": str(knowop_repo),
+                    "python": str(tmp_path / "knowop-python"),
+                    "executable": str(tmp_path / "knowop-bin"),
+                    "revision": "knowop-rev",
+                    "host": "gpu",
+                },
+                "sagent": {
+                    "repository": str(tmp_path / "sagent"),
+                    "python": str(sagent_python),
+                    "executable": str(tmp_path / "sagent-bin"),
+                    "revision": "sagent-rev",
+                },
+                "priml": {
+                    "repository": str(tmp_path / "priml"),
+                    "python": str(tmp_path / "priml-python"),
+                    "executable": str(priml_exec),
+                    "revision": "priml-rev",
+                },
+                "trackinizer": {
+                    "baseline": {
+                        "repository": str(trackinizer_repo),
+                        "python": str(tmp_path / "trackinizer-python"),
+                        "executable": str(tmp_path / "trackinizer-bin"),
+                        "revision": "trackinizer-rev",
+                    },
+                },
+            },
+        ),
+        encoding="utf-8",
+    )
+
+    config = native_evaluation()
+    launch._apply_local_runtime(config, load_local_runtime(local))
+    made = Evaluation(config)
+    apply_local_machine_paths(made, load_local_runtime(local))
+
+    knowop = made.runtime.native_runtimes["knowop"]
+    sagent = made.runtime.native_runtimes["sagent"]
+    priml = made.runtime.native_runtimes["priml"]
+    target = made.runtime.target
+    assert knowop.repository == knowop_repo.resolve()
+    assert sagent.python == sagent_python.resolve()
+    assert priml.executable == priml_exec.resolve()
+    assert knowop.revision == "knowop-rev"
+    assert sagent.revision == "sagent-rev"
+    assert priml.revision == "priml-rev"
+    assert target is not None
+    assert target.repository == trackinizer_repo.resolve()
+    assert target.revision == "trackinizer-rev"
+    assert made.runtime.knowop.host == "gpu"
 
 
 if __name__ == "__main__":

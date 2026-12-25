@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from treekle import PlainTree, from_plain
+from treekle import PlainTree
 
 from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.lib.records import PlainRecord
@@ -38,7 +38,7 @@ class ExecutionResult:
           receipt: A receipt ``to_receipt`` wrote.
 
         Returns:
-          result: Its execution, diagnostics read back from its provenance.
+          result: Its execution. Diagnostic dumps stay off the local receipt.
 
         """
         return cls(
@@ -46,11 +46,6 @@ class ExecutionResult:
             artifacts=receipt.artifacts,
             native_ids=receipt.native_ids,
             metrics=receipt.metrics,
-            diagnostics=from_plain(
-                receipt.provenance.get("diagnostics"),
-                dict[str, PlainTree],
-                default={},
-            ),
             failure_reason=receipt.failure_reason,
             native_revisions=receipt.native_revisions,
             input_digests=receipt.input_digests,
@@ -73,12 +68,9 @@ class ExecutionResult:
           run_id: The run.
 
         Returns:
-          receipt: The receipt; non-empty diagnostics join its provenance.
+          receipt: The local control receipt.
 
         """
-        provenance = dict(self.provenance)
-        if self.diagnostics:
-            provenance["diagnostics"] = self.diagnostics
         return RunReceipt(
             campaign_id=campaign_id,
             run_id=run_id,
@@ -90,7 +82,7 @@ class ExecutionResult:
             artifacts=self.artifacts,
             metrics=self.metrics,
             failure_reason=self.failure_reason,
-            provenance=provenance,
+            provenance=self.provenance,
         )
 
 

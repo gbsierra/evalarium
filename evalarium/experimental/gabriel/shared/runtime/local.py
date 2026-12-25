@@ -34,6 +34,15 @@ class LocalRuntimeTarget(Dataclass):
     revision: str = ""
     """Optional expected revision, when the operator pins one locally."""
 
+    home: str = ""
+    """Optional Trackinizer home whose config directory holds trax profiles."""
+
+    service_key_dir: str = ""
+    """Optional directory holding Trackinizer service keys."""
+
+    url: str = ""
+    """Optional Trackinizer endpoint when this evaluation attaches to a server."""
+
 
 class LocalKnowOpTarget(LocalRuntimeTarget):
     """Local KnowOp checkout plus the approved host selection."""
@@ -96,7 +105,7 @@ def load_local_runtime(path: Path) -> LocalRuntimeData:
     if not isinstance(raw, dict):
         raise TypeError(f"local runtime config must be a mapping: {resolved}")
     normalized = _normalize_local_runtime(raw)
-    return from_plain(normalized, LocalRuntimeData)
+    return from_plain(normalized, LocalRuntimeData, allow_imports=False)
 
 
 def _normalize_local_runtime(raw: dict[object, object]) -> dict[str, object]:
@@ -168,4 +177,3 @@ __all__ = [
     "LocalRuntimeTarget",
     "load_local_runtime",
 ]
-

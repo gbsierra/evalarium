@@ -9,7 +9,6 @@ from treekle import PlainTree, json_loads
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.evidence.revisions import git_output
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer import (
     lifecycle as trackinizer,
 )
@@ -23,8 +22,12 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinize
     restore_trackinizer_export,
     validate_trackinizer_target,
 )
+from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
+    git_output,
+)
 from evalarium.experimental.gabriel.shared.runtime import (
-    TrackinizerTarget,
+    TrackinizerGraph,
+    TrackinizerLifecycle,
 )
 
 
@@ -123,13 +126,35 @@ def executable(tmp_path: Path) -> Path:
     return path
 
 
-def _target(command: Path | str = "trackinizer", **fields: object) -> TrackinizerTarget:
-    config = TrackinizerTarget.Config()
+def _target(command: Path | str = "trackinizer", **fields: object) -> TrackinizerGraph:
+    config = TrackinizerGraph.Config()
     config.name = "t"
-    config.command = (str(command),)
+    instance_fields: dict[str, object] = {"command": (str(command),)}
+    adapter_fields: dict[str, object] = {}
     for name, value in fields.items():
-        setattr(config, name, value)
-    return config.make()
+        if name in {
+            "start_server",
+            "isolate_datadir_per_run",
+            "trax_environment_unset",
+            "readiness_kind",
+            "readiness_min_rows",
+        }:
+            adapter_fields[name] = value
+            if name in {
+                "trax_environment_unset",
+                "readiness_kind",
+                "readiness_min_rows",
+            }:
+                instance_fields[name] = value
+        elif hasattr(config, name):
+            setattr(config, name, value)
+        else:
+            instance_fields[name] = value
+    target = config.make()
+    for name, value in instance_fields.items():
+        setattr(target, name, value)
+    target._adapter_fields = adapter_fields  # type: ignore[attr-defined]
+    return target
 
 
 def test_initialize_runs_the_native_command_and_records_it(
@@ -535,19 +560,33 @@ def test_a_live_target_defaults_to_the_http_probe(
 
 
 def _adapter(
-    target: TrackinizerTarget,
+    target: TrackinizerGraph,
     probe: _Probe,
     *,
     initial_export: Path | None = None,
     final_export: bool = False,
 ) -> TrackinizerLifecycleAdapter:
-    return TrackinizerLifecycleAdapter(
-        target=target,
+    flags = getattr(target, "_adapter_fields", {})
+    config = TrackinizerLifecycle.Config()
+    config.initial_export = initial_export
+    config.final_export = final_export
+    if "trax_environment_unset" in flags:
+        config.trax_environment_unset = flags["trax_environment_unset"]  # type: ignore[assignment]
+    if "readiness_kind" in flags:
+        config.readiness_kind = str(flags["readiness_kind"])
+    if "readiness_min_rows" in flags:
+        config.readiness_min_rows = int(flags["readiness_min_rows"])  # type: ignore[arg-type]
+    deployment = config.deployment
+    deployment.url = target.url
+    deployment.start_server = bool(flags.get("start_server"))
+    deployment.isolate_datadir_per_run = bool(flags.get("isolate_datadir_per_run"))
+    adapter = TrackinizerLifecycleAdapter(config.make())
+    adapter.bind(
+        target,
         probe=probe,
         environment={"PATH": "/bin"},
-        initial_export=initial_export,
-        final_export=final_export,
     )
+    return adapter
 
 
 _CAPABILITIES = (
@@ -589,7 +628,7 @@ def test_preflight_checks_capabilities_and_the_server(
     restoring = _adapter(target, probe, initial_export=tmp_path / "e").preflight()
 
     assert evidence == {
-        "target_identity": [["--engine", "pglite"], "", "http://h:1", "", ""],
+        "target_identity": [["--engine", "pglite"], "", "", ""],
         "server": {"version": "v", "timeout": 5.0},
     }
     assert restoring == evidence
@@ -621,7 +660,7 @@ def test_preflight_needs_restore_for_an_initial_export(
     target = _target(executable, capabilities=_CAPABILITIES[:1])
 
     assert _adapter(target, _Probe()).preflight() == {
-        "target_identity": [[], "", "", "", ""],
+        "target_identity": [[], "", "", ""],
     }
     with pytest.raises(RuntimeError, match=r"^Trackinizer .*logical_restore"):
         _adapter(target, _Probe(), initial_export=tmp_path / "e").preflight()

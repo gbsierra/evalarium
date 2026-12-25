@@ -90,9 +90,8 @@ dataset is embedded in the definition.
 
 `Panel.Config` injects the panel executor, evaluator, and case provider.
 The evaluation bridge discovers those bindings from the Configgle benchmark
-recipe and uses the explicit evaluation-level bindings only as overrides.
-Benchmark packages therefore own their native adapters without requiring every
-eval to duplicate the adapter registry.
+recipe. Benchmark packages therefore own their native adapters without
+requiring every eval to duplicate the adapter registry.
 
 Adapters may be case-level (`execute`/`evaluate`) or panel-batch-level
 (`execute_panel`/`evaluate_panel`). The batch form is intentional: native
@@ -145,15 +144,19 @@ available for a future benchmark that proves the need for them.
 
 ## Standard benchmark README / operator-guide sections
 
+The catalog documentation standard is
+[`../DOCUMENTATION.md`](../DOCUMENTATION.md). Every live topic, category,
+panel, and small-panel case needs that documentation before it is reusable.
+
 Every benchmark family's `README.md` should cover:
 
 1. What the benchmark measures (and what it deliberately excludes).
 2. Categories, panels, and active vs. expansion vs. deferred status.
 3. Storage breakdown (source data, expanded assets, model weights, generated
-   treatment state) and why disk size is not a scientific weight.
+   evaluation state) and why disk size is not a scientific weight.
 4. Workload scale, suite sizes, and protected-suite rules.
 5. Cost tiers, input-data policy (`implicit_download: false`), and exact
    local cache layout.
-6. Gold isolation, treatment ladder (`evals/`), and standardized resource phases.
+6. Gold isolation, evaluation ladder (`evals/`), and standardized resource phases.
 7. Native metrics (no forced cross-panel average), licenses, known gaps, and an
    operator checklist.

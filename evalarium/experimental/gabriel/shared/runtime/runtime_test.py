@@ -7,12 +7,14 @@ import shlex
 import pytest
 
 from evalarium.experimental.gabriel.shared.runtime import (
+    EvaluationRuntime,
     ExecutionBudget,
-    KnowOpRuntime,
-    NativeRuntimeTarget,
-    RuntimeBinding,
-    SagentSettings,
-    TrackinizerTarget,
+    KnowOpSession,
+    NativeCheckout,
+    SagentModel,
+    TrackinizerDeployment,
+    TrackinizerGraph,
+    TrackinizerLifecycle,
     normalize_duration,
 )
 from evalarium.lib.userdirs import relocated_base_dir_variables
@@ -68,21 +70,30 @@ def test_a_budget_reads_string_durations_at_finalize() -> None:
     assert (budget.max_duration_seconds, budget.max_cost_usd) == (480.0, 2.0)
 
 
-def test_a_budget_cost_must_not_be_negative() -> None:
-    config = ExecutionBudget.Config()
-    config.max_cost_usd = -1.0
-
-    with pytest.raises(ValueError, match="max_cost_usd must not be negative"):
-        config.make()
-
-
-@pytest.mark.parametrize("cost", [0.0, 0.5])
-def test_a_budget_cost_below_one_dollar_is_kept(cost: float) -> None:
+@pytest.mark.parametrize("cost", [-1.0, 0.0, float("inf"), float("nan")])
+def test_a_budget_cost_must_be_a_finite_amount_above_zero(cost: float) -> None:
     config = ExecutionBudget.Config()
     config.max_cost_usd = cost
 
-    assert config.make().max_cost_usd == cost
-    assert ExecutionBudget.from_controls({}, budget_usd=cost).max_cost_usd == cost
+    with pytest.raises(
+        ValueError,
+        match="max_cost_usd must be a finite amount above zero",
+    ):
+        config.make()
+
+
+def test_a_budget_cost_below_one_dollar_is_kept() -> None:
+    config = ExecutionBudget.Config()
+    config.max_cost_usd = 0.5
+
+    budget = config.make()
+
+    assert budget.max_cost_usd == 0.5
+    assert budget.sagent_cli_args() == ("--max-budget-usd", "0.5")
+
+
+def test_an_unbounded_budget_emits_no_sagent_cost_flag() -> None:
+    assert ExecutionBudget.Config().make().sagent_cli_args() == ()
 
 
 def test_a_negative_budget_duration_names_its_setting() -> None:
@@ -91,41 +102,23 @@ def test_a_negative_budget_duration_names_its_setting() -> None:
 
     with pytest.raises(ValueError, match=r"^max_duration_seconds\b"):
         config.make()
-    with pytest.raises(ValueError, match=r"^max_duration_seconds\b"):
-        ExecutionBudget.from_controls({"resource_budget": {"max_duration_seconds": -1}})
     with pytest.raises(ValueError, match=r"^time_limit\b"):
         ExecutionBudget.Config().make().bounded_duration(-1)
 
 
-@pytest.mark.parametrize(
-    ("controls", "budget_usd", "duration", "cost"),
-    [
-        ({}, None, None, None),
-        ({"resource_budget": None}, 3.0, None, 3.0),
-        (
-            {"resource_budget": {"max_duration_seconds": "10m", "max_cost_usd": 2.0}},
-            3.0,
-            600.0,
-            2.0,
-        ),
-        ({"resource_budget": {"max_cost_usd": 5.0}}, 3.0, None, 3.0),
-        ({"resource_budget": {"max_cost_usd": 5.0}}, None, None, 5.0),
-    ],
-)
-def test_a_budget_reads_eval_controls(
-    controls: dict[str, object],
-    budget_usd: float | None,
-    duration: float | None,
-    cost: float | None,
-) -> None:
-    budget = ExecutionBudget.from_controls(controls, budget_usd=budget_usd)
+def test_a_budget_session_and_wait_limits_use_typed_fields() -> None:
+    config = ExecutionBudget.Config()
+    config.max_duration_seconds = 600
+    config.time_limit = "8m"
+    config.timeout_seconds = 30
+    budget = config.make()
 
-    assert (budget.max_duration_seconds, budget.max_cost_usd) == (duration, cost)
-
-
-def test_a_negative_budget_is_refused() -> None:
-    with pytest.raises(ValueError, match="budget_usd must not be negative"):
-        ExecutionBudget.from_controls({}, budget_usd=-1.0)
+    assert budget.session_limit() == 480
+    assert budget.wait_limit() == 30
+    empty = ExecutionBudget.Config()
+    empty.max_duration_seconds = 120
+    assert empty.make().session_limit() == 120
+    assert empty.make().wait_limit() is None
 
 
 def test_a_requested_duration_is_bounded() -> None:
@@ -146,7 +139,7 @@ def test_a_requested_duration_is_bounded() -> None:
     [("model_provider", "model_provider must not be empty"), ("model", "model must")],
 )
 def test_sagent_settings_refuse_empty_names(field: str, message: str) -> None:
-    config = SagentSettings.Config()
+    config = SagentModel.Config()
     setattr(config, field, " ")
 
     with pytest.raises(ValueError, match=message):
@@ -154,23 +147,20 @@ def test_sagent_settings_refuse_empty_names(field: str, message: str) -> None:
 
 
 def test_sagent_settings_render_their_set_flags() -> None:
-    config = SagentSettings.Config()
+    config = SagentModel.Config()
     config.model = "m"
     config.effort = "high"
-    config.extra_args = ("--x",)
 
-    assert config.make().as_cli_args() == ("--model", "m", "--effort", "high", "--x")
-    full = SagentSettings.Config()
+    assert config.make().as_cli_args() == ("--model", "m", "--effort", "high")
+    full = SagentModel.Config()
     full.model_provider = "p"
     assert full.make().as_cli_args() == ("--provider", "p")
 
 
-def _native() -> NativeRuntimeTarget.Config:
-    config = NativeRuntimeTarget.Config()
+def _native() -> NativeCheckout.Config:
+    config = NativeCheckout.Config()
     config.owner = "priml"
     config.revision = "abc"
-    config.repository = Path("/repo")
-    config.python = Path("/py")
     return config
 
 
@@ -179,11 +169,6 @@ def _native() -> NativeRuntimeTarget.Config:
     [
         ({"owner": " "}, "owner and revision"),
         ({"revision": " "}, "owner and revision"),
-        ({"repository": None}, "must be an absolute path"),
-        ({"repository": Path("rel")}, "must be an absolute path"),
-        ({"python": None}, "needs a python or executable"),
-        ({"approved_dirty_patch_sha256": "x"}, "must be a SHA-256 hex digest"),
-        ({"approved_dirty_patch_sha256": "a" * 64}, "requires allow_dirty=True"),
     ],
 )
 def test_a_native_runtime_is_checked(change: dict[str, object], message: str) -> None:
@@ -197,17 +182,16 @@ def test_a_native_runtime_is_checked(change: dict[str, object], message: str) ->
 
 def test_a_native_runtime_keeps_its_fields() -> None:
     config = _native()
-    config.python = None
-    config.executable = Path("/bin/x")
-    config.allow_dirty = True
-    config.approved_dirty_patch_sha256 = "A" * 64
-    config.source_paths = (Path("/repo/src"),)
-    config.imports = ("priml",)
     config.capabilities = ("train",)
-    config.source_branch = "main"
-    config.allowed_untracked_prefixes = ("out/",)
 
     runtime = config.make()
+    runtime.repository = Path("/repo")
+    runtime.executable = Path("/bin/x")
+    runtime.allow_dirty = True
+    runtime.approved_dirty_patch_sha256 = "A" * 64
+    runtime.source_paths = (Path("/repo/src"),)
+    runtime.imports = ("priml",)
+    runtime.allowed_untracked_prefixes = ("out/",)
 
     assert runtime.config == config
     assert (runtime.owner, runtime.repository, runtime.revision) == (
@@ -221,15 +205,14 @@ def test_a_native_runtime_keeps_its_fields() -> None:
         runtime.source_paths,
         runtime.imports,
         runtime.capabilities,
-        runtime.source_branch,
         runtime.allow_dirty,
         runtime.allowed_untracked_prefixes,
-    ) == ((Path("/repo/src"),), ("priml",), ("train",), "main", True, ("out/",))
-    assert _native().make().python == Path("/py")
+    ) == ((Path("/repo/src"),), ("priml",), ("train",), True, ("out/",))
+    assert _native().make().python is None
 
 
-def _target() -> TrackinizerTarget.Config:
-    config = TrackinizerTarget.Config()
+def _target() -> TrackinizerGraph.Config:
+    config = TrackinizerGraph.Config()
     config.name = "t"
     return config
 
@@ -238,16 +221,8 @@ def _target() -> TrackinizerTarget.Config:
     ("change", "message"),
     [
         ({"name": " "}, "name must not be empty"),
-        ({"readiness_min_rows": -1}, "readiness_min_rows must not be negative"),
-        ({"repository": Path("rel")}, "repository path must be absolute"),
-        ({"home": Path("rel")}, "home path must be absolute"),
-        ({"service_key_dir": Path("rel")}, "service_key_dir path must be absolute"),
         ({"revision": " "}, "revision must not be empty"),
         ({"auth_mode": "other"}, "auth_mode must be"),
-        ({"trax_command": ("trax", "")}, "must not contain empty arguments"),
-        ({"trax_environment_unset": ("A=B",)}, "must be non-empty names"),
-        ({"trax_environment_unset": ("",)}, "must be non-empty names"),
-        ({"readiness_kind": " "}, "readiness_kind must not be empty"),
     ],
 )
 def test_a_trackinizer_target_is_checked(
@@ -267,28 +242,28 @@ def test_a_bare_target_has_an_empty_environment() -> None:
 
     assert target.execution_environment() == {}
     assert target.secret_execution_environment() == {}
-    assert target.trax_invocation() == "env trax"
-    assert target.execution_context() == {"Trax executable": "env trax"}
+    assert target.trax_invocation() == "env trackinizer"
+    assert target.execution_context() == {"Trax executable": "env trackinizer"}
     assert not target.endpoint_url()
-    assert target.identity() == ((), "", "", "", "")
+    assert target.identity() == ((), "", "", "")
 
 
 def test_a_full_target_describes_its_client(tmp_path: Path) -> None:
     config = _target()
-    config.trax_command = ("bin/trax", "--x")
-    config.trax_environment_unset = ("PYTHONPATH",)
-    config.url = "http://h:1"
     config.profile = "p"
     config.graph = "g"
     config.auth_mode = "authenticated"
-    config.repository = tmp_path / "repo"
-    config.home = tmp_path / "home"
-    config.service_key_dir = tmp_path / "keys"
     config.service_key_name = "k"
-    config.readiness_kind = "Issue"
-    config.readiness_min_rows = 2
     config.database_args = ("--datadir", "d")
     target = config.make()
+    target.trax_environment_unset = ("PYTHONPATH",)
+    target.url = "http://h:1"
+    target.readiness_kind = "Issue"
+    target.readiness_min_rows = 2
+    target.trax_command = ("bin/trax", "--x")
+    target.repository = tmp_path / "repo"
+    target.home = tmp_path / "home"
+    target.service_key_dir = tmp_path / "keys"
     environment = {
         **relocated_base_dir_variables(tmp_path / "home", bases=("config",)),
         "TRACKINIZER_URL": "http://h:1",
@@ -321,47 +296,31 @@ def test_a_full_target_describes_its_client(tmp_path: Path) -> None:
     assert target.identity() == (
         ("--datadir", "d"),
         "p",
-        "http://h:1",
         "g",
         "authenticated",
     )
     assert target.endpoint_url() == "http://h:1"
 
 
-def test_a_target_keeps_its_lifecycle_fields(tmp_path: Path) -> None:
+def test_a_target_keeps_its_destination_fields() -> None:
     config = _target()
     config.auth_mode = "no-auth"
     config.revision = "r"
-    config.source_branch = "main"
     config.capabilities = ("export",)
-    config.start_server = True
-    config.allow_dirty = True
-    config.isolate_datadir_per_run = True
-    config.initial_export = tmp_path / "graph.json"
-    config.final_export = True
 
     target = config.make()
+    target.allow_dirty = True
 
     assert target.config == config
     assert (
         target.auth_mode,
         target.revision,
-        target.source_branch,
         target.capabilities,
-        target.start_server,
         target.allow_dirty,
-        target.isolate_datadir_per_run,
-        target.initial_export,
-        target.final_export,
     ) == (
         "no-auth",
         "r",
-        "main",
         ("export",),
-        True,
-        True,
-        True,
-        tmp_path / "graph.json",
         True,
     )
 
@@ -369,27 +328,29 @@ def test_a_target_keeps_its_lifecycle_fields(tmp_path: Path) -> None:
 def test_a_service_key_needs_both_its_directory_and_name(tmp_path: Path) -> None:
     named = _target()
     named.service_key_name = "k"
-    placed = _target()
+    placed = _target().make()
     placed.service_key_dir = tmp_path
 
-    for config in (named, placed):
-        target = config.make()
-        assert "TRACKINIZER_TOKEN_FILE" not in target.execution_environment()
-        assert target.secret_execution_environment() == {}
+    named_target = named.make()
+    assert "TRACKINIZER_TOKEN_FILE" not in named_target.execution_environment()
+    assert named_target.secret_execution_environment() == {}
+    assert "TRACKINIZER_TOKEN_FILE" not in placed.execution_environment()
+    assert placed.secret_execution_environment() == {}
 
 
 def test_the_server_command_stands_in_for_trax() -> None:
-    config = _target()
-    config.command = ("server",)
+    target = _target().make()
+    target.command = ("server",)
+    target.trax_command = ()
 
-    assert config.make().trax_invocation() == "env server"
+    assert target.trax_invocation() == "env server"
 
 
 def test_the_service_key_is_a_secret(tmp_path: Path) -> None:
     config = _target()
-    config.service_key_dir = tmp_path
     config.service_key_name = "k"
     target = config.make()
+    target.service_key_dir = tmp_path
 
     with pytest.raises(RuntimeError, match="service key was not created"):
         target.secret_execution_environment()
@@ -400,16 +361,82 @@ def test_the_service_key_is_a_secret(tmp_path: Path) -> None:
     assert target.secret_execution_environment() == {"TRACKINIZER_TOKEN": "tok"}
 
 
+def test_knowop_runtime_keeps_its_declared_fields() -> None:
+    config = KnowOpSession.Config()
+    config.profile = "p"
+    config.filesystem_scope = "shared"
+    config.network_scope = "loopback"
+    config.connection_check = True
+
+    runtime = config.make()
+
+    assert (runtime.profile, runtime.filesystem_scope, runtime.network_scope) == (
+        "p",
+        "shared",
+        "loopback",
+    )
+    assert runtime.connection_check
+    assert (runtime.host, runtime.placement, runtime.session_environment_mode) == (
+        "",
+        "",
+        "prompt",
+    )
+
+
+def test_a_binding_makes_its_parts() -> None:
+    config = EvaluationRuntime.Config()
+    config.native_runtimes["priml"] = _native()
+
+    binding = config.make()
+    binding.require_native_runtimes = True
+
+    assert isinstance(binding.knowop, KnowOpSession)
+    assert isinstance(binding.sagent, SagentModel)
+    assert isinstance(binding.budget, ExecutionBudget)
+    assert isinstance(binding.trackinizer, TrackinizerLifecycle)
+    assert isinstance(binding.trackinizer.deployment, TrackinizerDeployment)
+    assert binding.target is None
+    assert binding.native_runtimes["priml"].owner == "priml"
+    assert binding.require_native_runtimes
+
+
+def test_trackinizer_lifecycle_keeps_declared_settings(tmp_path: Path) -> None:
+    config = TrackinizerLifecycle.Config()
+    config.trax_environment_unset = ("PYTHONPATH",)
+    config.readiness_kind = "Belief"
+    config.readiness_min_rows = 1
+    config.initial_export = tmp_path / "seed.jsonl"
+    config.final_export = True
+    config.deployment.start_server = True
+    config.deployment.isolate_datadir_per_run = True
+    config.deployment.url = "http://127.0.0.1:8892"
+
+    lifecycle = config.make()
+
+    assert lifecycle.trax_environment_unset == ("PYTHONPATH",)
+    assert lifecycle.readiness_kind == "Belief"
+    assert lifecycle.readiness_min_rows == 1
+    assert lifecycle.initial_export == tmp_path / "seed.jsonl"
+    assert lifecycle.final_export
+    assert lifecycle.deployment.start_server
+    assert lifecycle.deployment.isolate_datadir_per_run
+    assert lifecycle.deployment.url == "http://127.0.0.1:8892"
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"session_environment_mode": "other"}, "must be 'prompt' or 'native'"),
-        ({"placement": "cloud"}, "must be empty, 'current', or 'host'"),
-        ({"shutdown_grace_seconds": -1.0}, "must not be negative"),
+        ({"readiness_min_rows": -1}, "readiness_min_rows"),
+        ({"trax_environment_unset": ("",)}, "environment names"),
+        ({"trax_environment_unset": ("A=B",)}, "environment names"),
+        ({"readiness_kind": " "}, "readiness_kind"),
     ],
 )
-def test_knowop_runtime_is_checked(change: dict[str, object], message: str) -> None:
-    config = KnowOpRuntime.Config()
+def test_trackinizer_lifecycle_is_checked(
+    change: dict[str, object],
+    message: str,
+) -> None:
+    config = TrackinizerLifecycle.Config()
     for name, value in change.items():
         setattr(config, name, value)
 
@@ -417,45 +444,15 @@ def test_knowop_runtime_is_checked(change: dict[str, object], message: str) -> N
         config.make()
 
 
-def test_knowop_runtime_keeps_its_placement() -> None:
-    config = KnowOpRuntime.Config()
-    config.profile = "p"
-    config.host = "h"
-    config.placement = "host"
-    config.session_environment_mode = "native"
-
-    runtime = config.make()
-
-    assert (runtime.profile, runtime.host, runtime.placement) == ("p", "h", "host")
-    assert runtime.config.session_environment_mode == "native"
-
-
-def test_a_binding_makes_its_parts() -> None:
-    config = RuntimeBinding.Config()
-    config.targets["t"] = _target()
-    config.native_runtimes["priml"] = _native()
-    config.require_native_runtimes = True
-    config.values["k"] = "v"
-
-    binding = config.make()
-
-    assert isinstance(binding.knowop, KnowOpRuntime)
-    assert isinstance(binding.sagent, SagentSettings)
-    assert binding.targets["t"].name == "t"
-    assert binding.native_runtimes["priml"].owner == "priml"
-    assert binding.require_native_runtimes
-    assert binding.values == {"k": "v"}
-
-
 def test_the_launcher_environment_is_explicit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", "/bin")
     monkeypatch.setenv("LANG", "C")
     monkeypatch.delenv("LC_ALL", raising=False)
     monkeypatch.setenv("SECRET", "s")
-    config = RuntimeBinding.Config()
-    config.launcher_environment["EXTRA"] = "e"
+    runtime = EvaluationRuntime.Config().make()
+    runtime.launcher_environment["EXTRA"] = "e"
 
-    env = config.make().local_launcher_environment()
+    env = runtime.local_launcher_environment()
 
     assert (env["PATH"], env["LANG"], env["EXTRA"]) == ("/bin", "C", "e")
     assert env["HOME"]
@@ -467,17 +464,15 @@ def test_the_launcher_needs_its_required_variables(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("PATH")
-    config = RuntimeBinding.Config()
-    config.launcher_environment_required = ("HOME", "PATH", "NEEDED")
-    config.launcher_environment["NEEDED"] = ""
+    runtime = EvaluationRuntime.Config().make()
+    runtime.launcher_environment_required = ("HOME", "PATH", "NEEDED")
+    runtime.launcher_environment["NEEDED"] = ""
 
     with pytest.raises(ValueError, match="variables: PATH, NEEDED"):
-        config.make().local_launcher_environment()
+        runtime.local_launcher_environment()
 
 
 if __name__ == "__main__":
     from evalarium.lib.testing.runner import test_main
 
     test_main(__file__)
-
-

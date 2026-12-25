@@ -500,15 +500,8 @@ def run_knowop(
             raise RuntimeError(
                 "KnowOp cannot wait without a session id",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
-        wait_command = [
-            str(spec.knowop),
-            *_profile(spec, needed="waiting for a session"),
-            "session",
-            "wait",
-            session_id,
-        ]
         try:
-            _checked(spec, wait_command, log_path=log_path, logged=output)
+            _wait_for_session(spec, session_id=session_id, log_path=log_path, logged=output)
         except subprocess.TimeoutExpired as error:
             session_log = _download_session(
                 spec,
@@ -622,6 +615,62 @@ def _run(
         timeout=spec.timeout_seconds if timeout is None else timeout,
         check=False,
     )
+
+
+def _wait_for_session(
+    spec: KnowOpRunSpec,
+    *,
+    session_id: str,
+    log_path: Path,
+    logged: str,
+) -> None:
+    """Wait until KnowOp status no longer lists the session as a live run."""
+    prefix = session_id[:8]
+    deadline = (
+        None
+        if spec.timeout_seconds is None
+        else time.monotonic() + spec.timeout_seconds
+    )
+    output = logged
+    while True:
+        remaining = None if deadline is None else max(0.1, deadline - time.monotonic())
+        completed = _run(
+            spec,
+            [str(spec.knowop), *_profile(spec, needed="waiting for a session"), "status"],
+            timeout=remaining,
+        )
+        chunk = completed.stdout + completed.stderr
+        output += chunk
+        log_path.write_bytes(output.encode())
+        if completed.returncode:
+            raise subprocess.CalledProcessError(
+                completed.returncode,
+                completed.args,
+                output=output,
+            )
+        if re.search(rf"run:\s+{re.escape(prefix)}\b", chunk) is None:
+            return
+        if _session_ended(spec, session_id):
+            return
+        if deadline is not None and time.monotonic() >= deadline:
+            raise subprocess.TimeoutExpired(completed.args, spec.timeout_seconds or 0)
+        time.sleep(1.0)
+
+
+def _session_ended(spec: KnowOpRunSpec, session_id: str) -> bool:
+    """Return whether the downloaded session journal already ended."""
+    destination = Path("/tmp") / f"knowop-session-{session_id}.jsonl"
+    journal = _download_session(spec, session_id=session_id, destination=destination)
+    if journal is None or not journal.is_file():
+        return False
+    try:
+        lines = [line for line in journal.read_text(encoding="utf-8").splitlines() if line]
+    except OSError:
+        return False
+    if not lines:
+        return False
+    last = lines[-1]
+    return "message_ended" in last or '"outcome": "answered"' in last
 
 
 def _checked(

@@ -19,14 +19,12 @@ is done by passing multiple complete configs to `EvaluationRunner`.
 
 ## How the pieces fit
 
-- **Benchmark-only run:** `BenchmarkRunExecutor` loads the factual benchmark
-  definition, runs `benchmarks.core.run_benchmark()`, and records the normal
-  receipt plus a benchmark report artifact.
-- **Campaign + benchmark run:** `CampaignBenchmarkPipelineExecutor` runs each
-  named campaign stage first, passes normalized outputs through
-  `CandidateManifest` (no raw executor objects or native internals), then runs
-  each named benchmark stage and emits grouped `campaigns` and `benchmarks`
-  result fields.
+- **Declared pieces:** `Evaluation.run()` executes the campaigns and
+  benchmarks named on the evaluation config, then records one receipt.
+- **Campaign backend:** a campaign evaluation injects the campaign executor.
+- **Benchmark measurement:** a declared benchmark is run through
+  `BenchmarkRunExecutor` and `benchmarks.core.run_benchmark()`. Suite and
+  panel selection live on that benchmark config.
 - **One experiment per run:** Each invocation executes one complete evaluation;
   receipts preserve all emitted metrics for later comparison.
 

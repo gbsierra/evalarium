@@ -5,10 +5,10 @@ from __future__ import annotations
 from configgle import Fig
 
 
-class SagentSettings:
+class SagentModel:
     """Sagent model configuration for campaign runs."""
 
-    class Config(Fig["SagentSettings"]):
+    class Config(Fig["SagentModel"]):
         model_provider: str | None = None
         """Model provider identifier used by Sagent (empty = use Sagent default)."""
 
@@ -17,9 +17,6 @@ class SagentSettings:
 
         effort: str | None = None
         """Reasoning effort level passed to Sagent (empty = use Sagent default)."""
-
-        extra_args: tuple[str, ...] = ()
-        """Additional opaque CLI arguments forwarded to Sagent via KnowOp."""
 
     def __init__(self, config: Config) -> None:
         if config.model_provider is not None and not config.model_provider.strip():
@@ -33,14 +30,12 @@ class SagentSettings:
         self.model_provider = config.model_provider
         self.model = config.model
         self.effort = config.effort
-        self.extra_args = config.extra_args
 
     def as_cli_args(self) -> tuple[str, ...]:
         """Render non-empty Sagent settings as opaque CLI flags.
 
         Returns:
-          args: ``--provider``, ``--model``, and ``--effort`` for each set value,
-            then the extra arguments.
+          args: ``--provider``, ``--model``, and ``--effort`` for each set value.
 
         """
         args: list[str] = []
@@ -51,7 +46,7 @@ class SagentSettings:
         ):
             if value is not None and value != "":
                 args.extend((flag, value))
-        return (*args, *self.extra_args)
+        return tuple(args)
 
-__all__ = ["SagentSettings"]
 
+__all__ = ["SagentModel"]

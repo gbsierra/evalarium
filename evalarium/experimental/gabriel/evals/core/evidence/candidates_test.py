@@ -82,9 +82,6 @@ def test_a_manifest_carries_an_execution() -> None:
         artifacts={"a": 1},
         metrics={"m": 2},
         native_ids={"n": "i"},
-        native_revisions={"priml": "abc"},
-        input_digests={"in": "d"},
-        provenance={"p": 3},
     )
 
 

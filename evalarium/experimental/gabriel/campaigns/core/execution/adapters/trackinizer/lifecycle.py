@@ -8,8 +8,6 @@ Process placement and long-lived server lifecycle remain deployment concerns.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from urllib.request import urlopen
@@ -19,29 +17,30 @@ import subprocess
 
 from treekle import PlainTree, from_plain, json_loads
 
-from evalarium.experimental.gabriel.campaigns.core.evidence.revisions import git_output
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.deployment import (
     LocalTrackinizerDeployment,
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
+    git_output,
     require_capabilities,
 )
 from evalarium.experimental.gabriel.lib.files import write_json
-from evalarium.experimental.gabriel.shared.runtime import (
-    TrackinizerTarget,
-)
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from http.client import HTTPResponse
+
+    from evalarium.experimental.gabriel.shared.runtime import (
+        TrackinizerGraph,
+        TrackinizerLifecycle,
+    )
 
 
 type Status = dict[str, PlainTree]
 """A JSON object a native command or route returned."""
 
 
-@dataclass(slots=True, kw_only=True)
 class TrackinizerLifecycleAdapter:
     """Generic lifecycle facade over Trackinizer's native admin commands.
 
@@ -49,25 +48,50 @@ class TrackinizerLifecycleAdapter:
     to request each phase and supplies the optional starting export.
     """
 
-    target: TrackinizerTarget
-    initial_export: Path | None = None
-    final_export: bool = False
-    environment: Mapping[str, str] | None = None
-    probe_timeout: float = 5.0
-    probe: Callable[[str, float], Status] = field(
-        default_factory=lambda: probe_trackinizer_server,
-    )
-    _deployment: LocalTrackinizerDeployment = field(init=False, repr=False)
-    _active_database_args: tuple[str, ...] = field(default=(), init=False, repr=False)
+    def __init__(self, settings: TrackinizerLifecycle) -> None:
+        self.settings = settings
+        self.trax_environment_unset = settings.trax_environment_unset
+        self.readiness_kind = settings.readiness_kind
+        self.readiness_min_rows = settings.readiness_min_rows
+        self.initial_export = settings.initial_export
+        self.final_export = settings.final_export
+        self.deployment = LocalTrackinizerDeployment(settings.deployment)
+        self.target: TrackinizerGraph | None = None
+        self.environment: Mapping[str, str] | None = None
+        self.probe_timeout = 5.0
+        self.probe: Callable[[str, float], Status] = probe_trackinizer_server
+        self._active_database_args: tuple[str, ...] = ()
 
-    def __post_init__(self) -> None:
-        """Create the optional local deployment coordinator."""
-        self._deployment = LocalTrackinizerDeployment(
-            self.target,
-            environment=self.environment,
+    def bind(
+        self,
+        target: TrackinizerGraph,
+        *,
+        environment: Mapping[str, str] | None = None,
+        probe: Callable[[str, float], Status] | None = None,
+        probe_timeout: float = 5.0,
+    ) -> None:
+        """Attach the graph destination and copy resolved client settings onto it."""
+        self.target = target
+        self.environment = environment
+        self.probe_timeout = probe_timeout
+        if probe is not None:
+            self.probe = probe
+        target.trax_environment_unset = self.trax_environment_unset
+        target.readiness_kind = self.readiness_kind
+        target.readiness_min_rows = self.readiness_min_rows
+        self.deployment.bind(
+            target,
+            environment=environment,
             probe=self.probe,
-            probe_timeout=self.probe_timeout,
+            probe_timeout=probe_timeout,
         )
+
+    def _require_target(self) -> TrackinizerGraph:
+        if self.target is None:
+            raise RuntimeError(
+                "Trackinizer lifecycle requires a bound graph target",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
+        return self.target
 
     def identity(self) -> tuple[object, ...]:
         """Return the target identity required by the generic lifecycle.
@@ -76,7 +100,7 @@ class TrackinizerLifecycleAdapter:
           identity: The target's identity.
 
         """
-        return self.target.identity()
+        return self._require_target().identity()
 
     def endpoint_url(self) -> str:
         """Expose the Trackinizer endpoint through the generic lifecycle.
@@ -85,7 +109,7 @@ class TrackinizerLifecycleAdapter:
           url: The server's URL; empty when unset.
 
         """
-        return self.target.endpoint_url()
+        return self._require_target().endpoint_url()
 
     def execution_context(self) -> Mapping[str, str]:
         """Expose safe target facts to the generic campaign runtime.
@@ -94,7 +118,7 @@ class TrackinizerLifecycleAdapter:
           context: The target's labelled facts.
 
         """
-        return self.target.execution_context()
+        return self._require_target().execution_context()
 
     def execution_environment(self) -> Mapping[str, str]:
         """Expose non-secret variables for the native worker process.
@@ -103,7 +127,7 @@ class TrackinizerLifecycleAdapter:
           environment: The target's client variables.
 
         """
-        return self.target.execution_environment()
+        return self._require_target().execution_environment()
 
     def secret_execution_environment(self) -> Mapping[str, str]:
         """Expose the service token only to the process that needs it.
@@ -112,7 +136,7 @@ class TrackinizerLifecycleAdapter:
           environment: The token variable, if the target has a service key.
 
         """
-        return self.target.secret_execution_environment()
+        return self._require_target().secret_execution_environment()
 
     def preflight(self, *, evidence_dir: Path | None = None) -> Status:
         """Check the pinned target and native capabilities before launch.
@@ -130,21 +154,23 @@ class TrackinizerLifecycleAdapter:
 
         """
         del evidence_dir
-        validate_trackinizer_target(self.target)
+        target = self._require_target()
+        validate_trackinizer_target(target)
         required = ["trackinizer.environment_lifecycle.v1"]
         if self.initial_export is not None:
             required.append("trackinizer.logical_restore.v1")
-        require_capabilities(self.target.capabilities, required, owner="Trackinizer")
+        require_capabilities(target.capabilities, required, owner="Trackinizer")
         result: Status = {
             "target_identity": from_plain(self.identity(), list[PlainTree]),
         }
-        if self.target.url:
+        url = self.deployment.url or target.url
+        if url:
             try:
-                result["server"] = self.probe(self.target.url, self.probe_timeout)
+                result["server"] = self.probe(url, self.probe_timeout)
             except RuntimeError:
-                if not self.target.start_server:
+                if not self.deployment.start_server:
                     raise
-                result["server"] = {"status": "deferred", "url": self.target.url}
+                result["server"] = {"status": "deferred", "url": url}
         return result
 
     def prepare(self, *, evidence_dir: Path | None = None) -> Status:
@@ -165,11 +191,12 @@ class TrackinizerLifecycleAdapter:
             raise ValueError(
                 "Trackinizer preparation requires an evidence directory",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
-        self._active_database_args = self._deployment.database_args_for_run(
+        target = self._require_target()
+        self._active_database_args = self.deployment.database_args_for_run(
             evidence_dir,
         )
         status = initialize_trackinizer_environment(
-            self.target.command,
+            target.command,
             database_args=self._active_database_args,
             evidence_dir=evidence_dir,
             environment=self._command_environment(),
@@ -207,10 +234,11 @@ class TrackinizerLifecycleAdapter:
             raise ValueError(
                 "Trackinizer restoration requires an evidence directory",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
+        target = self._require_target()
         report = restore_trackinizer_export(
-            self.target.command,
+            target.command,
             self.initial_export,
-            database_args=self._active_database_args or self.target.database_args,
+            database_args=self._active_database_args or target.database_args,
             evidence_dir=evidence_dir,
             environment=self._command_environment(),
         )
@@ -235,7 +263,7 @@ class TrackinizerLifecycleAdapter:
                 "Trackinizer inspection requires an evidence directory",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         return inspect_trackinizer_target(
-            self.target,
+            self._require_target(),
             evidence_dir=evidence_dir,
             environment=self._command_environment(),
             probe=self.probe,
@@ -258,12 +286,12 @@ class TrackinizerLifecycleAdapter:
         if self.final_export:
             destination = evidence_dir / "final-graph.jsonl"
             export_trackinizer_graph(
-                self.target,
+                self._require_target(),
                 destination,
                 environment=self._command_environment(),
             )
             artifacts["final_export"] = str(destination)
-        if self._deployment.stop():
+        if self.deployment.stop():
             artifacts["server_stopped"] = True
         artifacts.update(
             {
@@ -276,19 +304,20 @@ class TrackinizerLifecycleAdapter:
 
     def _start_server(self, evidence_dir: Path) -> None:
         """Reuse or start the server on the run's database, then point trax at it."""
-        self._deployment.ensure_server(
+        target = self._require_target()
+        self.deployment.ensure_server(
             evidence_dir=evidence_dir,
-            database_args=self._active_database_args or self.target.database_args,
+            database_args=self._active_database_args or target.database_args,
         )
-        self._deployment.configure_profile()
+        self.deployment.configure_profile()
 
     def _command_environment(self) -> dict[str, str]:
         """Apply the target's client isolation to every native admin command."""
-        return _client_environment(self.target, self.environment)
+        return _client_environment(self._require_target(), self.environment)
 
 
 def inspect_trackinizer_target(
-    target: TrackinizerTarget,
+    target: TrackinizerGraph,
     *,
     evidence_dir: Path,
     environment: Mapping[str, str] | None = None,
@@ -397,7 +426,7 @@ def probe_trackinizer_server(url: str, timeout: float = 5.0) -> Status:
         ) from error
 
 
-def validate_trackinizer_target(target: TrackinizerTarget) -> None:
+def validate_trackinizer_target(target: TrackinizerGraph) -> None:
     """Validate the selected executable and pinned checkout before launch.
 
     The campaign must prove which native revision it used; Trackinizer owns
@@ -537,7 +566,7 @@ def restore_trackinizer_export(
 
 
 def export_trackinizer_graph(
-    target: TrackinizerTarget,
+    target: TrackinizerGraph,
     destination: Path,
     *,
     environment: Mapping[str, str] | None = None,
@@ -634,7 +663,7 @@ __all__ = [
 # The target's unset variables are cleared and its URL, profile, and token file set, so
 # no native command falls back to a stale saved profile.
 def _client_environment(
-    target: TrackinizerTarget,
+    target: TrackinizerGraph,
     environment: Mapping[str, str] | None,
 ) -> dict[str, str]:
     """Return ``environment`` (this process's by default) set up for the target."""
