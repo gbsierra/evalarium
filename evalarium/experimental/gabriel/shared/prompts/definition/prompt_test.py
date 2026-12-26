@@ -10,22 +10,31 @@ from evalarium.experimental.gabriel.shared.prompts.definition.prompt import (
 )
 
 
-def _block(path: Path) -> PromptBlock.Config:
-    config = PromptBlock.Config()
-    config.path = path
-    return config
-
-
 def test_prompt_uses_named_blocks_in_mapping_order(tmp_path: Path) -> None:
     first = tmp_path / "first.md"
     second = tmp_path / "second.md"
     config = Prompt.Config()
-    config.blocks["first"] = _block(first)
-    config.blocks["second"] = _block(second)
+    config.blocks["first"] = first
+    config.blocks["second"] = second
 
     prompt = config.make()
 
     assert [block.path for block in prompt.blocks] == [first, second]
+    assert [block.separator_before for block in prompt.blocks] == ["\n\n", "\n\n"]
+
+
+def test_prompt_keeps_a_custom_separator(tmp_path: Path) -> None:
+    path = tmp_path / "role.md"
+    block = PromptBlock.Config()
+    block.path = path
+    block.separator_before = "\n"
+    config = Prompt.Config()
+    config.blocks["role"] = block
+
+    prompt = config.make()
+
+    assert prompt.blocks[0].path == path
+    assert prompt.blocks[0].separator_before == "\n"
 
 
 def test_prompt_block_requires_a_path() -> None:

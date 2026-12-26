@@ -1,14 +1,13 @@
-"""Load factual benchmark manifests into the resolved model types."""
+"""Load factual benchmark manifests into the resolved fact types."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from treekle import PlainTree, from_plain, json_loads
 
-from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     CaseManifest,
     PanelDefinition,
     ProvenanceEntry,
@@ -17,9 +16,7 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
 
 
 if TYPE_CHECKING:
-    from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
-        Benchmark,
-    )
+    from pathlib import Path
 
 
 type Manifest = Mapping[str, PlainTree]
@@ -33,8 +30,7 @@ def load_benchmark(path: Path) -> ResolvedBenchmark:
       path: Benchmark facts path.
 
     Returns:
-      benchmark: The resolved topic, with panels taken from its categories
-        when categories are present.
+      benchmark: The resolved topic, with panels owned by its categories.
 
     """
     path = path.expanduser().resolve()
@@ -42,37 +38,6 @@ def load_benchmark(path: Path) -> ResolvedBenchmark:
     benchmark = from_plain(payload, ResolvedBenchmark)
     _validate_benchmark(benchmark)
     return benchmark
-
-
-def load_benchmark_from_config(topic: Benchmark) -> ResolvedBenchmark:
-    """Resolve a Configgle benchmark recipe against its factual manifest.
-
-    Configgle owns adapter bindings. Identity, categories, panels, and
-    provenance remain Treekle-loaded facts.
-
-    Args:
-      topic: The Configgle topic to materialize.
-
-    Returns:
-      benchmark: The factual benchmark named by the recipe.
-
-    Raises:
-      ValueError: If the recipe declares no facts path, or a panel binding
-        names a panel the facts do not declare.
-
-    """
-    if topic.facts is None:
-        raise ValueError("benchmark must declare a factual manifest")
-    definition = load_benchmark(Path(topic.facts))
-    known = {panel.identity for panel in definition.panels} | {
-        panel.name for panel in definition.panels
-    }
-    unknown = sorted(name for name in topic.panels if name not in known)
-    if unknown:
-        raise ValueError(
-            "benchmark binds unknown panels: " + ", ".join(unknown),
-        )
-    return definition
 
 
 def load_case_manifest(path: Path) -> CaseManifest:
@@ -124,22 +89,14 @@ def _read_mapping(path: Path) -> dict[str, PlainTree]:
 
 def _prepare_benchmark(data: Manifest, path: Path) -> dict[str, PlainTree]:
     payload = _without_schema(data)
-    categories = [
+    if "panels" in payload:
+        raise ValueError(
+            "benchmark panels must be declared under categories",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
+    payload["categories"] = [
         _prepare_category(item, path)
         for item in _mapping_list(payload.get("categories", ()))
     ]
-    if categories:
-        payload["categories"] = categories
-        payload["panels"] = [
-            panel
-            for category in categories
-            for panel in _mapping_list(category.get("panels", ()))
-        ]
-    else:
-        payload["panels"] = [
-            _prepare_panel(item, str(item.get("category", "")), path)
-            for item in _mapping_list(payload.get("panels", ()))
-        ]
     return payload
 
 
@@ -191,8 +148,6 @@ def _validate_benchmark(benchmark: ResolvedBenchmark) -> None:
         for panel in category.panels:
             _validate_panel(panel)
         category.__post_init__()
-    for panel in benchmark.panels:
-        _validate_panel(panel)
     for suite in benchmark.suites:
         suite.__post_init__()
     if benchmark.scorer is not None:
@@ -201,18 +156,12 @@ def _validate_benchmark(benchmark: ResolvedBenchmark) -> None:
 
 
 def _validate_panel(panel: PanelDefinition) -> None:
-    if panel.substrate is not None:
-        panel.substrate.__post_init__()
     for substrate in panel.substrates:
         substrate.__post_init__()
     for case in panel.cases:
         case.__post_init__()
-    for metric in panel.metrics:
-        metric.__post_init__()
     if panel.recipe is not None:
         panel.recipe.__post_init__()
-    for suite in panel.suites:
-        suite.__post_init__()
     panel.__post_init__()
 
 
@@ -244,7 +193,6 @@ def _case_list(value: PlainTree) -> tuple[PlainTree, ...]:
 __all__ = [
     "Manifest",
     "load_benchmark",
-    "load_benchmark_from_config",
     "load_case_manifest",
     "load_provenance_manifest",
 ]

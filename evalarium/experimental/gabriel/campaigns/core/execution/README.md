@@ -10,6 +10,7 @@ Evaluation
     → Sagent
     → native research tools
     → artifacts and evidence
+    → ExecutionResult
     → Evaluation receipt
 ```
 
@@ -22,9 +23,11 @@ repositories remain the owners of their own behavior.
 
 ## Files
 
-`inputs.py` lists the campaign input manifest and the local files it declares.
+`inputs.py` lists the campaign input recipe files and reads them as prompt text.
 
-`executors.py` connects an evaluation to KnowOp and Trackinizer.
+`executor.py` submits the KnowOp Sagent session and returns an
+`ExecutionResult`. `Evaluation.run()` owns Trackinizer phases and writes the
+local receipt.
 
 `preflight.py` validates KnowOp execution topology.
 
@@ -35,7 +38,7 @@ Thin boundaries to native tools.
 - `adapters/knowop/session.py` binds KnowOp's CLI and host connection.
 - `adapters/knowop/run.py` sequences launch, first prompt, wait, and timeout stop.
 - `adapters/trackinizer/send.py` delivers the first session prompt through `trax send`.
-- `adapters/trackinizer/lifecycle.py` coordinates Trackinizer lifecycle and evidence operations.
+- `adapters/trackinizer/environment.py` coordinates Trackinizer setup, inspection, and evidence collection.
 - `adapters/trackinizer/deployment.py` starts and stops a local Trackinizer server.
 
 Evaluation launch, receipts, and run results live in

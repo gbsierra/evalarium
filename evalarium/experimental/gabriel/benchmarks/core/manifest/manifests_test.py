@@ -7,16 +7,17 @@ import json
 import pytest
 
 from evalarium.experimental.gabriel.benchmarks.core.manifest import manifests
+from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
+    BenchmarkCategory,
+    CaseManifest,
+    PanelDefinition,
+    ResolvedBenchmark,
+)
 from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
     load_case_manifest,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.manifests import (
     validate_case_lineage,
-)
-from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    CaseManifest,
-    PanelDefinition,
-    ResolvedBenchmark,
 )
 
 
@@ -66,7 +67,7 @@ def _benchmark(*panels: PanelDefinition) -> ResolvedBenchmark:
     return ResolvedBenchmark(
         name="b",
         objective="o",
-        panels=panels,
+        categories=(BenchmarkCategory(name="c", objective="o", panels=panels),),
     )
 
 

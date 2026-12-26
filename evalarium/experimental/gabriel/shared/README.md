@@ -1,6 +1,12 @@
-# Shared Gabriel support
+# Shared support
 
 This directory holds pieces reused by more than one campaign or evaluation.
+
+## Lib
+
+`lib/` contains the small file and JSON helpers reused by campaigns,
+benchmarks, and evaluations: `sha256`, `write_json`, `PlainRecord`, and
+`plain_dict`.
 
 ## Prompts
 
@@ -14,7 +20,7 @@ own wording. A prompt block is usually a named markdown path.
 
 `runtime/definition/` contains the Configgle launch settings an evaluation
 declares: KnowOp, Sagent, native checkouts, budgets, Trackinizer targets,
-Trackinizer lifecycle and local deployment, and the evaluation runtime that
+Trackinizer restore, export, and local deployment, and the evaluation runtime that
 nests them. `runtime/local.py` loads machine-specific paths from a gitignored
 local manifest.
 

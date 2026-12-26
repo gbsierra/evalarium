@@ -401,7 +401,7 @@ def test_a_binding_makes_its_parts() -> None:
     assert binding.require_native_runtimes
 
 
-def test_trackinizer_lifecycle_keeps_declared_settings(tmp_path: Path) -> None:
+def test_trackinizer_keeps_declared_settings(tmp_path: Path) -> None:
     config = Trackinizer.Config()
     config.trax_environment_unset = ("PYTHONPATH",)
     config.readiness_kind = "Belief"
@@ -412,16 +412,16 @@ def test_trackinizer_lifecycle_keeps_declared_settings(tmp_path: Path) -> None:
     config.deployment.isolate_datadir_per_run = True
     config.deployment.url = "http://127.0.0.1:8892"
 
-    lifecycle = config.make()
+    trackinizer = config.make()
 
-    assert lifecycle.trax_environment_unset == ("PYTHONPATH",)
-    assert lifecycle.readiness_kind == "Belief"
-    assert lifecycle.readiness_min_rows == 1
-    assert lifecycle.initial_export == tmp_path / "seed.jsonl"
-    assert lifecycle.final_export
-    assert lifecycle.deployment.start_server
-    assert lifecycle.deployment.isolate_datadir_per_run
-    assert lifecycle.deployment.url == "http://127.0.0.1:8892"
+    assert trackinizer.trax_environment_unset == ("PYTHONPATH",)
+    assert trackinizer.readiness_kind == "Belief"
+    assert trackinizer.readiness_min_rows == 1
+    assert trackinizer.initial_export == tmp_path / "seed.jsonl"
+    assert trackinizer.final_export
+    assert trackinizer.deployment.start_server
+    assert trackinizer.deployment.isolate_datadir_per_run
+    assert trackinizer.deployment.url == "http://127.0.0.1:8892"
 
 
 @pytest.mark.parametrize(
@@ -433,7 +433,7 @@ def test_trackinizer_lifecycle_keeps_declared_settings(tmp_path: Path) -> None:
         ({"readiness_kind": " "}, "readiness_kind"),
     ],
 )
-def test_trackinizer_lifecycle_is_checked(
+def test_trackinizer_is_checked(
     change: dict[str, object],
     message: str,
 ) -> None:

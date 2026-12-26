@@ -8,20 +8,15 @@ from treekle import ReadError
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
-    Benchmark,
-    Panel,
-)
-from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
-    load_benchmark,
-    load_benchmark_from_config,
-    load_case_manifest,
-    load_provenance_manifest,
-)
-from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     CaseSource,
     ProvenanceEntry,
     SubstrateReference,
+)
+from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
+    load_benchmark,
+    load_case_manifest,
+    load_provenance_manifest,
 )
 
 
@@ -86,7 +81,7 @@ def test_load_benchmark_reads_nested_categories(tmp_path: Path) -> None:
     )
 
 
-def test_load_benchmark_reads_top_level_panels(tmp_path: Path) -> None:
+def test_load_benchmark_rejects_top_level_panels(tmp_path: Path) -> None:
     path = _write(
         tmp_path / "facts.json",
         {
@@ -96,9 +91,8 @@ def test_load_benchmark_reads_top_level_panels(tmp_path: Path) -> None:
         },
     )
 
-    (panel,) = load_benchmark(path).panels
-    assert panel.name == "p"
-    assert panel.manifest_path == path
+    with pytest.raises(ValueError, match="declared under categories"):
+        load_benchmark(path)
 
 
 def test_a_minimal_benchmark_is_rejected_without_panels(tmp_path: Path) -> None:
@@ -108,10 +102,43 @@ def test_a_minimal_benchmark_is_rejected_without_panels(tmp_path: Path) -> None:
         load_benchmark(path)
 
 
+def test_load_benchmark_rejects_non_list_case_manifests(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "facts.json",
+        {
+            "name": "invalid",
+            "objective": "test",
+            "categories": [
+                {
+                    "name": "c",
+                    "objective": "test",
+                    "panels": [
+                        {
+                            "name": "p",
+                            "objective": "test",
+                            "case_manifests": "manifest.json",
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    with pytest.raises((TypeError, ValueError), match=r"case_manifests|list"):
+        load_benchmark(path)
+
+
 def test_load_benchmark_rejects_unknown_fields(tmp_path: Path) -> None:
     path = _write(
         tmp_path / "facts.json",
-        {"name": "b", "objective": "o", "panels": [_panel()], "unknown": True},
+        {
+            "name": "b",
+            "objective": "o",
+            "categories": [
+                {"name": "c", "objective": "o", "panels": [_panel()]},
+            ],
+            "unknown": True,
+        },
     )
 
     with pytest.raises(ReadError, match="unknown field"):
@@ -165,71 +192,6 @@ def test_load_provenance_manifest_reads_facts_entries(tmp_path: Path) -> None:
     assert load_provenance_manifest(path) == (
         ProvenanceEntry(id="a", kind="k", name="n"),
     )
-
-
-def _topic(tmp_path: Path) -> Benchmark.Config:
-    _write(
-        tmp_path / "facts.json",
-        {
-            "name": "t",
-            "objective": "to",
-            "repo": "r",
-            "topic": "t",
-            "version": "0.1",
-            "categories": [
-                {
-                    "name": "c",
-                    "objective": "co",
-                    "panels": [_panel()],
-                    "provenance_refs": ["a"],
-                    "metadata": {"k": 1},
-                },
-            ],
-            "provenance": [{"id": "a", "kind": "k", "name": "n"}],
-        },
-    )
-    topic = Benchmark.Config()
-    topic.facts = tmp_path / "facts.json"
-    topic.panels["c/p"] = Panel.Config()
-    return topic
-
-
-def test_load_benchmark_from_config_loads_facts(tmp_path: Path) -> None:
-    benchmark = load_benchmark_from_config(_topic(tmp_path).make())
-
-    assert (benchmark.name, benchmark.repo, benchmark.topic) == ("t", "r", "t")
-    assert [panel.identity for panel in benchmark.panels] == ["c/p"]
-    (category,) = benchmark.categories
-    assert (category.name, category.objective, category.provenance_refs) == (
-        "c",
-        "co",
-        ("a",),
-    )
-    assert category.metadata == {"k": 1}
-    assert category.panels == benchmark.panels
-    assert benchmark.provenance == (ProvenanceEntry(id="a", kind="k", name="n"),)
-
-
-def test_a_topic_needs_a_factual_manifest() -> None:
-    with pytest.raises(ValueError, match="must declare a factual manifest"):
-        load_benchmark_from_config(Benchmark.Config().make())
-
-
-def test_a_topic_needs_panels(tmp_path: Path) -> None:
-    _write(tmp_path / "facts.json", {"name": "t", "objective": "to"})
-    config = Benchmark.Config()
-    config.facts = tmp_path / "facts.json"
-
-    with pytest.raises(ValueError, match="requires at least one panel"):
-        load_benchmark_from_config(config.make())
-
-
-def test_a_topic_rejects_unknown_panel_bindings(tmp_path: Path) -> None:
-    config = _topic(tmp_path)
-    config.panels["missing"] = Panel.Config()
-
-    with pytest.raises(ValueError, match="binds unknown panels: missing"):
-        load_benchmark_from_config(config.make())
 
 
 if __name__ == "__main__":

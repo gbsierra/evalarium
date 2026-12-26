@@ -1,4 +1,4 @@
-"""Generic optional target lifecycle orchestration."""
+"""Run the Trackinizer phases an evaluation requested."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from evalarium.experimental.gabriel.lib.records import PlainRecord
+    from evalarium.experimental.gabriel.shared.lib.records import PlainRecord
 
 
-LIFECYCLE_PHASES: Final = (
+TRACKINIZER_PHASES: Final = (
     "preflight",
     "prepare",
     "restore",
@@ -25,19 +25,19 @@ LIFECYCLE_PHASES: Final = (
 )
 
 
-def run_target_phases(  # pragma: no cover -- live campaign lifecycle boundary.
-    target: object | None,
+def run_trackinizer_phases(  # pragma: no cover -- live campaign Trackinizer boundary.
+    adapter: object | None,
     phases: Sequence[str],
     *,
     evidence_dir: Path | None = None,
 ) -> dict[str, PlainRecord]:
-    """Run explicitly requested target phases without knowing target semantics.
+    """Run explicitly requested Trackinizer phases.
 
-    A requested phase must be implemented by the selected target adapter. An
-    unrequested phase is never inferred or called.
+    A requested phase must be implemented by the selected Trackinizer adapter.
+    An unrequested phase is never inferred or called.
 
     Args:
-      target: The runtime target; each phase is its method of that name.
+      adapter: The Trackinizer adapter; each phase is its method of that name.
       phases: The phases to run, in order.
       evidence_dir: Where phases write evidence files; created when given.
 
@@ -46,28 +46,28 @@ def run_target_phases(  # pragma: no cover -- live campaign lifecycle boundary.
         ``None`` is left out.
 
     Raises:
-      ValueError: If a phase is unknown, or phases are requested without a target.
-      TypeError: If the target lacks a requested phase, or a phase returns
+      ValueError: If a phase is unknown, or phases are requested without an adapter.
+      TypeError: If the adapter lacks a requested phase, or a phase returns
         something other than a plain mapping (``ReadError`` is a ``TypeError``).
 
     """
-    unknown = [phase for phase in phases if phase not in LIFECYCLE_PHASES]
+    unknown = [phase for phase in phases if phase not in TRACKINIZER_PHASES]
     if unknown:
-        raise ValueError("unsupported target lifecycle phases: " + ", ".join(unknown))
+        raise ValueError("unsupported trackinizer phases: " + ", ".join(unknown))
     if not phases:
         return {}
-    if target is None:
+    if adapter is None:
         raise ValueError(
-            "target lifecycle phases require a runtime target",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            "trackinizer phases require a trackinizer adapter",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
         )
     if evidence_dir is not None:
         evidence_dir.mkdir(parents=True, exist_ok=True)
     evidence: dict[str, PlainRecord] = {}
     for phase in phases:
-        operation: object = getattr(target, phase, None)
+        operation: object = getattr(adapter, phase, None)
         if not callable(operation):
             raise TypeError(
-                f"runtime target does not provide required lifecycle phase {phase!r}",
+                f"trackinizer adapter does not provide required phase {phase!r}",
             )
         if "evidence_dir" in inspect.signature(operation).parameters:
             result: object = operation(evidence_dir=evidence_dir)
@@ -78,4 +78,4 @@ def run_target_phases(  # pragma: no cover -- live campaign lifecycle boundary.
     return evidence
 
 
-__all__ = ["LIFECYCLE_PHASES", "run_target_phases"]
+__all__ = ["TRACKINIZER_PHASES", "run_trackinizer_phases"]

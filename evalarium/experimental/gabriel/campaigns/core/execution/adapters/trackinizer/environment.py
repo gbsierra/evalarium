@@ -24,7 +24,7 @@ from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
     git_output,
     require_capabilities,
 )
-from evalarium.experimental.gabriel.lib.files import write_json
+from evalarium.experimental.gabriel.shared.lib.files import write_json
 
 
 if TYPE_CHECKING:
@@ -41,8 +41,8 @@ type Status = dict[str, PlainTree]
 """A JSON object a native command or route returned."""
 
 
-class TrackinizerLifecycleAdapter:
-    """Generic lifecycle facade over Trackinizer's native admin commands.
+class TrackinizerAdapter:
+    """Adapter over Trackinizer's native admin commands.
 
     This class owns Trackinizer mechanics only. An evaluation decides whether
     to request each phase and supplies the optional starting export.
@@ -89,12 +89,12 @@ class TrackinizerLifecycleAdapter:
     def _require_target(self) -> TrackinizerGraph:
         if self.target is None:
             raise RuntimeError(
-                "Trackinizer lifecycle requires a bound graph target",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+                "Trackinizer adapter requires a bound graph target",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         return self.target
 
     def identity(self) -> tuple[object, ...]:
-        """Return the target identity required by the generic lifecycle.
+        """Return the target identity required by the Trackinizer adapter.
 
         Returns:
           identity: The target's identity.
@@ -103,7 +103,7 @@ class TrackinizerLifecycleAdapter:
         return self._require_target().identity()
 
     def endpoint_url(self) -> str:
-        """Expose the Trackinizer endpoint through the generic lifecycle.
+        """Expose the Trackinizer endpoint through the Trackinizer adapter.
 
         Returns:
           url: The server's URL; empty when unset.
@@ -142,7 +142,7 @@ class TrackinizerLifecycleAdapter:
         """Check the pinned target and native capabilities before launch.
 
         Args:
-          evidence_dir: Unused; the generic lifecycle passes it to every phase.
+          evidence_dir: Unused; Trackinizer phases pass it to every phase.
 
         Returns:
           evidence: The target's identity, and its server's version or that
@@ -647,9 +647,29 @@ def _run_json(
         ) from error
 
 
+def build_trackinizer_adapter(
+    settings: Trackinizer,
+    target: TrackinizerGraph,
+) -> TrackinizerAdapter:
+    """Build the Trackinizer adapter for one evaluation graph.
+
+    Args:
+      settings: The evaluation's Trackinizer runtime settings.
+      target: The graph destination the adapter should operate on.
+
+    Returns:
+      adapter: The adapter bound to ``target``.
+
+    """
+    adapter = TrackinizerAdapter(settings)
+    adapter.bind(target)
+    return adapter
+
+
 __all__ = [
     "Status",
-    "TrackinizerLifecycleAdapter",
+    "TrackinizerAdapter",
+    "build_trackinizer_adapter",
     "export_trackinizer_graph",
     "initialize_trackinizer_environment",
     "inspect_trackinizer_environment",

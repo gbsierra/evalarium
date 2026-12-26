@@ -57,10 +57,10 @@ class NoOpExecutor:
         eval_run: Evaluation,
         *,
         run_id: str,
-        plan: object | None = None,
+        prepared_run: object | None = None,
     ) -> ExecutionResult:
         """Return a configured result without invoking native tools."""
-        del plan
+        del prepared_run
         return ExecutionResult(
             status=self.status,
             diagnostics={"note": self.note, "evaluation": eval_run.name},

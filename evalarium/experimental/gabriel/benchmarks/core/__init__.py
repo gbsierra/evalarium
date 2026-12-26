@@ -5,26 +5,28 @@ from evalarium.experimental.gabriel.benchmarks.core.definition import (
     Panel,
 )
 from evalarium.experimental.gabriel.benchmarks.core.execution import (
-    BenchmarkBatchEvaluator,
-    BenchmarkBatchExecutor,
     BenchmarkCaseProvider,
     BenchmarkEvaluator,
     BenchmarkExecutionResult,
     BenchmarkExecutor,
-    BenchmarkReport,
     BenchmarkRun,
     CaseEvaluationResult,
     ManifestCaseProvider,
+    run_benchmark,
+)
+from evalarium.experimental.gabriel.benchmarks.core.execution.prepare import (
+    load_benchmark_from_config,
+)
+from evalarium.experimental.gabriel.benchmarks.core.execution.report import (
+    BenchmarkReport,
     PanelReport,
     build_benchmark_report,
-    run_benchmark,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest import (
     BenchmarkCase,
     BenchmarkCategory,
     CaseManifest,
     CaseSource,
-    MetricDefinition,
     PanelDefinition,
     PanelRecipe,
     ProvenanceEntry,
@@ -32,7 +34,6 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest import (
     SubstrateReference,
     SuiteDefinition,
     load_benchmark,
-    load_benchmark_from_config,
     load_case_manifest,
     load_provenance_manifest,
 )
@@ -40,8 +41,6 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest import (
 
 __all__ = [
     "Benchmark",
-    "BenchmarkBatchEvaluator",
-    "BenchmarkBatchExecutor",
     "BenchmarkCase",
     "BenchmarkCaseProvider",
     "BenchmarkCategory",
@@ -54,7 +53,6 @@ __all__ = [
     "CaseManifest",
     "CaseSource",
     "ManifestCaseProvider",
-    "MetricDefinition",
     "Panel",
     "PanelDefinition",
     "PanelRecipe",

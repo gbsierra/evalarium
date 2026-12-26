@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 import math
 
-from evalarium.experimental.gabriel.lib.files import write_json
-from evalarium.experimental.gabriel.lib.records import plain_dict
+from evalarium.experimental.gabriel.shared.lib.files import write_json
+from evalarium.experimental.gabriel.shared.lib.records import plain_dict
 
 
 if TYPE_CHECKING:

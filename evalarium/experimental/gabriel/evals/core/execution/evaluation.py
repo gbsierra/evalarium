@@ -19,6 +19,9 @@ from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import 
     Benchmark,
 )
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.environment import (
+    build_trackinizer_adapter,
+)
 from evalarium.experimental.gabriel.evals.core.definition.integrations import (
     IntegrationBinding,
 )
@@ -28,19 +31,19 @@ from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.execution.lifecycle import (
-    run_target_phases,
-)
 from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
     validate_native_runtimes,
 )
-from evalarium.experimental.gabriel.evals.core.execution.plan import (
-    ExecutionPlan,
-    build_plan,
+from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
+    PreparedRun,
+    build_prepared_run,
     render_evaluation_prompt,
 )
 from evalarium.experimental.gabriel.evals.core.execution.results import (
     ExecutionResult,
+)
+from evalarium.experimental.gabriel.evals.core.execution.trackinizer_phases import (
+    run_trackinizer_phases,
 )
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import EvaluationRuntime
@@ -62,7 +65,7 @@ class Executor(Protocol):
         eval_run: Evaluation,
         *,
         run_id: str,
-        plan: ExecutionPlan | None = None,
+        prepared_run: PreparedRun | None = None,
     ) -> ExecutionResult:
         """Run one evaluation and return its execution result."""
         ...
@@ -126,13 +129,13 @@ def config_digest(config: Evaluation.Config) -> str:
 
 def _finalize_receipt(
     evaluation: Evaluation,
-    plan: ExecutionPlan,
+    prepared_run: PreparedRun,
     execution: ExecutionResult,
     *,
     run_id: str,
     output_dir: Path | None,
 ) -> RunReceipt:
-    """Stamp plan provenance onto the collected execution and write the receipt."""
+    """Stamp prepared-run provenance onto the collected execution and write the receipt."""
     receipt = execution.to_receipt(
         campaign_id=(
             evaluation.primary_campaign.name
@@ -144,17 +147,17 @@ def _finalize_receipt(
     )
     provenance: dict[str, PlainTree] = {
         **receipt.provenance,
-        "base_config_sha256": plan.base_config_sha256,
-        "resolved_config_sha256": plan.resolved_config_sha256,
+        "base_config_sha256": prepared_run.base_config_sha256,
+        "resolved_config_sha256": prepared_run.resolved_config_sha256,
     }
-    if plan.prompt_sources:
-        provenance["prompt_sources"] = list(plan.prompt_sources)
-    if plan.prompt_sha256 is not None:
-        provenance["prompt_sha256"] = plan.prompt_sha256
-    if plan.skill_sources:
-        provenance["skill_sources"] = list(plan.skill_sources)
-    if plan.skill_digests:
-        provenance["skill_digests"] = dict(plan.skill_digests)
+    if prepared_run.prompt_sources:
+        provenance["prompt_sources"] = list(prepared_run.prompt_sources)
+    if prepared_run.prompt_sha256 is not None:
+        provenance["prompt_sha256"] = prepared_run.prompt_sha256
+    if prepared_run.skill_sources:
+        provenance["skill_sources"] = list(prepared_run.skill_sources)
+    if prepared_run.skill_digests:
+        provenance["skill_digests"] = dict(prepared_run.skill_digests)
     if (
         evaluation.sagent.model_provider is not None
         and evaluation.sagent.model_provider != ""
@@ -166,8 +169,8 @@ def _finalize_receipt(
         )
     final_receipt = replace(
         receipt,
-        native_revisions={**plan.native_revisions, **receipt.native_revisions},
-        input_digests={**plan.input_digests, **receipt.input_digests},
+        native_revisions={**prepared_run.native_revisions, **receipt.native_revisions},
+        input_digests={**prepared_run.input_digests, **receipt.input_digests},
         provenance=provenance,
     )
     if output_dir is not None:
@@ -208,6 +211,10 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         prompt: Makeable[Prompt] | None = None
         inputs: tuple[Path, ...] = ()
         """Eval-owned provenance files hashed into the run receipt."""
+        trackinizer_phases: tuple[str, ...] = ()
+        """Trackinizer phases requested around native execution."""
+        trackinizer_adapter_factory: Makeable[object] | None = None
+        """Optional Trackinizer adapter. None builds the default adapter."""
         integrations: MutableSequence[Makeable[IntegrationBinding]] = field(
             default_factory=list[Makeable[IntegrationBinding]],
         )
@@ -250,14 +257,20 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
             config.collector.make() if config.collector is not None else None
         )
         self.target = self.runtime.trackinizer.graph
-        session_executor = self.executor if self.launches_sagent else None
-        lifecycle_for = getattr(session_executor, "lifecycle_for", None)
-        self.lifecycle = lifecycle_for(self) if callable(lifecycle_for) else None
-        self.lifecycle_phases = tuple(
-            getattr(session_executor, "lifecycle_phases", ()),
-        )
+        self.trackinizer_phases = tuple(config.trackinizer_phases)
+        self.trackinizer_adapter = self._build_trackinizer_adapter(config)
         self.prompt = config.prompt.make() if config.prompt is not None else None
         self.output_dir = output_dir
+
+    def _build_trackinizer_adapter(self, config: Config) -> object | None:
+        """Build the Trackinizer adapter for a Sagent evaluation."""
+        if not self.launches_sagent:
+            return None
+        if config.trackinizer_adapter_factory is not None:
+            return config.trackinizer_adapter_factory.make()
+        if self.target is None:
+            return None
+        return build_trackinizer_adapter(self.runtime.trackinizer, self.target)
 
     @property
     def primary_campaign(self) -> Campaign | None:
@@ -276,15 +289,15 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         """Compose the ordered prompt sources and hash them."""
         return render_evaluation_prompt(self.prompt, self.campaigns)
 
-    def prepare_plan(
+    def prepare_run(
         self,
         *,
         run_id: str,
         native_revisions: Mapping[str, str] | None = None,
         output_dir: Path | None = None,
-    ) -> ExecutionPlan:
-        """Build the plan shared by the lifecycle, integrations, and executor."""
-        return build_plan(
+    ) -> PreparedRun:
+        """Build the prepared run shared by Trackinizer phases, integrations, and executor."""
+        return build_prepared_run(
             name=self.name,
             campaigns=self.campaigns,
             prompt=self.prompt,
@@ -307,11 +320,11 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         config: Config,
         *,
         output_dir: Path | None = None,
-    ) -> ExecutionPlan:
-        """Validate one complete evaluation and prepare its plan."""
+    ) -> PreparedRun:
+        """Validate one complete evaluation and prepare its run snapshot."""
         base = config.finalized()
         evaluation = cls(base, output_dir=output_dir)
-        return evaluation.prepare_plan(run_id=f"validate-{evaluation.name}")
+        return evaluation.prepare_run(run_id=f"validate-{evaluation.name}")
 
     def run(
         self,
@@ -346,29 +359,37 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
                 for name, runtime in self.runtime.native_runtimes.items()
             }
         effective_output_dir = output_dir or self.output_dir
-        plan = self.prepare_plan(
+        prepared_run = self.prepare_run(
             run_id=resolved_run_id,
             native_revisions=native_revisions,
             output_dir=effective_output_dir,
         )
         for integration in self.integrations:
             if integration.preflight_check is not None:
-                integration.preflight_check(plan)
+                integration.preflight_check(prepared_run)
         pre = tuple(
             phase
-            for phase in self.lifecycle_phases
+            for phase in self.trackinizer_phases
             if phase in {"preflight", "prepare", "restore"}
         )
-        post = tuple(phase for phase in self.lifecycle_phases if phase not in pre)
-        evidence_dir = plan.output_dir / "lifecycle"
-        lifecycle = run_target_phases(self.lifecycle, pre, evidence_dir=evidence_dir)
+        post = tuple(phase for phase in self.trackinizer_phases if phase not in pre)
+        evidence_dir = prepared_run.output_dir / "trackinizer"
+        trackinizer_evidence = run_trackinizer_phases(
+            self.trackinizer_adapter,
+            pre,
+            evidence_dir=evidence_dir,
+        )
         try:
-            execution = self._execute_declared(plan)
+            execution = self._execute_declared(prepared_run)
         finally:
-            lifecycle.update(
-                run_target_phases(self.lifecycle, post, evidence_dir=evidence_dir),
+            trackinizer_evidence.update(
+                run_trackinizer_phases(
+                    self.trackinizer_adapter,
+                    post,
+                    evidence_dir=evidence_dir,
+                ),
             )
-        collected_artifacts = lifecycle.get("collect_artifacts")
+        collected_artifacts = trackinizer_evidence.get("collect_artifacts")
         if collected_artifacts is not None:
             execution = replace(
                 execution,
@@ -388,17 +409,17 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         )
         return _finalize_receipt(
             self,
-            plan,
+            prepared_run,
             collected,
             run_id=resolved_run_id,
             output_dir=effective_output_dir,
         )
 
-    def _execute_declared(self, plan: ExecutionPlan) -> ExecutionResult:
+    def _execute_declared(self, prepared_run: PreparedRun) -> ExecutionResult:
         """Run the Sagent session and benchmarks declared on this evaluation."""
         session_result: ExecutionResult | None = None
         if self.launches_sagent:
-            session_result = self._execute_session(plan)
+            session_result = self._execute_session(prepared_run)
             if self.benchmarks and session_result.status not in {
                 "complete",
                 "completed",
@@ -420,7 +441,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
                     if self.primary_campaign is not None
                     else self.name
                 ),
-                run_id=session_result.run_id or plan.run_id,
+                run_id=session_result.run_id or prepared_run.run_id,
                 execution=session_result,
             ).as_dict()
         benchmark_executor = self._benchmark_executor()
@@ -430,13 +451,13 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
                 diagnostics={
                     "note": "benchmark execution skipped after a dry-run session",
                 },
-                run_id=plan.run_id,
+                run_id=prepared_run.run_id,
             )
         else:
             benchmark_result = benchmark_executor.execute(
                 self,
-                run_id=plan.run_id,
-                plan=plan,
+                run_id=prepared_run.run_id,
+                prepared_run=prepared_run,
                 candidate=candidate,
             )
         if session_result is None:
@@ -444,17 +465,19 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         return _merge_results(
             session_result,
             benchmark_result,
-            run_id=plan.run_id,
+            run_id=prepared_run.run_id,
         )
 
-    def _execute_session(self, plan: ExecutionPlan) -> ExecutionResult:
+    def _execute_session(self, prepared_run: PreparedRun) -> ExecutionResult:
         """Run the injected Sagent backend."""
         executor = self.executor
         if executor is None:
             raise ValueError("evaluation that starts Sagent requires an executor")
-        if "plan" in inspect.signature(executor.execute).parameters:
-            return executor.execute(self, run_id=plan.run_id, plan=plan)
-        return executor.execute(self, run_id=plan.run_id)
+        if "prepared_run" in inspect.signature(executor.execute).parameters:
+            return executor.execute(
+                self, run_id=prepared_run.run_id, prepared_run=prepared_run
+            )
+        return executor.execute(self, run_id=prepared_run.run_id)
 
     def _benchmark_executor(self) -> BenchmarkRunExecutor:
         """Return the injected benchmark runner, or the default runner."""

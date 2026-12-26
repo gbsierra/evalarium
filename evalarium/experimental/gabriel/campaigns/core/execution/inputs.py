@@ -1,4 +1,4 @@
-"""Declared campaign input paths used by launch and hashing."""
+"""Campaign input recipe files used by launch, hashing, and prompt text."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def declared_input_paths(manifest: Path | None) -> tuple[Path, ...]:
-    """Return the campaign input manifest and local files it declares.
+def list_campaign_input_recipe_files(manifest: Path | None) -> tuple[Path, ...]:
+    """Return the campaign input manifest and local files it names.
 
     Args:
       manifest: ``Campaign.Config.input_manifest``, or ``None`` when unset.
@@ -48,4 +48,27 @@ def declared_input_paths(manifest: Path | None) -> tuple[Path, ...]:
     return tuple(dict.fromkeys(paths))
 
 
-__all__ = ["declared_input_paths"]
+def read_campaign_input_recipe(manifest: Path | None) -> str:
+    """Return the campaign input recipe files as prompt text.
+
+    Args:
+      manifest: ``Campaign.Config.input_manifest``, or ``None`` when unset.
+
+    Returns:
+      text: Each readable recipe file, headed by its path. Empty when
+        there is no usable manifest.
+
+    """
+    paths = list_campaign_input_recipe_files(manifest)
+    if not paths:
+        return ""
+    chunks: list[str] = []
+    for path in dict.fromkeys(paths):
+        try:
+            chunks.append(f"# {path}\n{path.read_bytes().decode().strip()}")
+        except OSError:
+            continue
+    return "\n\n".join(chunks)
+
+
+__all__ = ["list_campaign_input_recipe_files", "read_campaign_input_recipe"]

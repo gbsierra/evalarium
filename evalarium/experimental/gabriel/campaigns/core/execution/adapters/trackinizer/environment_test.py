@@ -10,10 +10,10 @@ from treekle import PlainTree, json_loads
 import pytest
 
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer import (
-    lifecycle as trackinizer,
+    environment as trackinizer,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.lifecycle import (
-    TrackinizerLifecycleAdapter,
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.environment import (
+    TrackinizerAdapter,
     export_trackinizer_graph,
     initialize_trackinizer_environment,
     inspect_trackinizer_environment,
@@ -565,7 +565,7 @@ def _adapter(
     *,
     initial_export: Path | None = None,
     final_export: bool = False,
-) -> TrackinizerLifecycleAdapter:
+) -> TrackinizerAdapter:
     flags = getattr(target, "_adapter_fields", {})
     config = Trackinizer.Config()
     config.initial_export = initial_export
@@ -580,7 +580,7 @@ def _adapter(
     deployment.url = target.url
     deployment.start_server = bool(flags.get("start_server"))
     deployment.isolate_datadir_per_run = bool(flags.get("isolate_datadir_per_run"))
-    adapter = TrackinizerLifecycleAdapter(config.make())
+    adapter = TrackinizerAdapter(config.make())
     adapter.bind(
         target,
         probe=probe,

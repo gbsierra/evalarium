@@ -1,4 +1,4 @@
-"""The ExecutionPlan handoff from Evaluation to executors and integrations."""
+"""The PreparedRun handoff from Evaluation to executors and integrations."""
 
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ from treekle import PlainTree
 
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
 from evalarium.experimental.gabriel.campaigns.core.execution.inputs import (
-    declared_input_paths,
+    list_campaign_input_recipe_files,
 )
-from evalarium.experimental.gabriel.lib.files import sha256
+from evalarium.experimental.gabriel.shared.lib.files import sha256
 from evalarium.experimental.gabriel.shared.prompts import render_prompts
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
@@ -34,15 +34,15 @@ if TYPE_CHECKING:
 
 
 class _SessionIntegration(Protocol):
-    """Integration fields the plan reads."""
+    """Integration fields the prepared run reads."""
 
     name: str
     settings: dict[str, PlainTree]
-    session_env_builder: Callable[[ExecutionPlan], Mapping[str, str]] | None
+    session_env_builder: Callable[[PreparedRun], Mapping[str, str]] | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ExecutionPlan:
+class PreparedRun:
     """Prepared handoff passed from Evaluation to executors and integrations.
 
     Built once per run so that rendered prompt bytes, SHA-256 provenance,
@@ -167,7 +167,7 @@ def input_digests(
     """
     paths = list(inputs)
     for campaign in campaigns.values():
-        paths.extend(declared_input_paths(campaign.input_manifest))
+        paths.extend(list_campaign_input_recipe_files(campaign.input_manifest))
     digests: dict[str, str] = {}
     for path in dict.fromkeys(paths):
         if not path.is_file():
@@ -179,7 +179,7 @@ def input_digests(
     return digests
 
 
-def build_plan(
+def build_prepared_run(
     *,
     name: str,
     campaigns: Mapping[str, Campaign],
@@ -195,8 +195,8 @@ def build_plan(
     output_dir: Path | None = None,
     base_config_sha256: str | None = None,
     resolved_config_sha256: str | None = None,
-) -> ExecutionPlan:
-    """Build the plan shared by the lifecycle, integrations, and executor.
+) -> PreparedRun:
+    """Build the prepared run shared by Trackinizer phases, integrations, and executor.
 
     Args:
       name: The evaluation name.
@@ -210,12 +210,12 @@ def build_plan(
       evaluation_output_dir: Output directory stored on the evaluation.
       run_id: The run.
       native_revisions: The pinned native checkouts' revisions.
-      output_dir: Directory for this run's plan outputs.
+      output_dir: Directory for this run's outputs.
       base_config_sha256: Digest of the config before local path overlays.
       resolved_config_sha256: Digest of the resolved config.
 
     Returns:
-      plan: The rendered prompt, digests, environments, and limits; each
+      prepared_run: The rendered prompt, digests, environments, and limits; each
         integration may add session variables.
 
     """
@@ -227,7 +227,7 @@ def build_plan(
         launcher_env = runtime.local_launcher_environment()
     except ValueError:
         launcher_env = dict(runtime.launcher_environment)
-    plan = ExecutionPlan(
+    prepared_run = PreparedRun(
         campaigns=campaigns,
         run_id=run_id,
         output_dir=(output_dir or evaluation_output_dir or Path(".runs"))
@@ -252,28 +252,28 @@ def build_plan(
         base_config_sha256=base_config_sha256,
         resolved_config_sha256=resolved_config_sha256,
     )
-    session_env = dict(plan.session_env)
+    session_env = dict(prepared_run.session_env)
     for integration in integrations:
         if integration.session_env_builder is not None:
-            session_env.update(integration.session_env_builder(plan))
-    session_env.update(runtime_session_env(plan))
-    return replace(plan, session_env=session_env)
+            session_env.update(integration.session_env_builder(prepared_run))
+    session_env.update(runtime_session_env(prepared_run))
+    return replace(prepared_run, session_env=session_env)
 
 
-def runtime_session_env(plan: ExecutionPlan) -> dict[str, str]:
+def runtime_session_env(prepared_run: PreparedRun) -> dict[str, str]:
     """Return generic session values resolved from the evaluation runtime.
 
     Args:
-      plan: Prepared plan whose target and native checkouts are already filled.
+      prepared_run: Prepared run whose target and native checkouts are already filled.
 
     Returns:
       environment: Trax and optional PriML session values.
 
     """
     env: dict[str, str] = {}
-    if plan.selected_target is not None:
-        env["TRAX_EXECUTABLE"] = plan.selected_target.trax_invocation()
-    priml = plan.native_runtimes.get("priml")
+    if prepared_run.selected_target is not None:
+        env["TRAX_EXECUTABLE"] = prepared_run.selected_target.trax_invocation()
+    priml = prepared_run.native_runtimes.get("priml")
     if priml is not None:
         env["PRIML_RESULT_RUNNER"] = _priml_result_runner(priml)
     return env
@@ -291,8 +291,8 @@ def _priml_result_runner(target: NativeCheckout) -> str:
 
 
 __all__ = [
-    "ExecutionPlan",
-    "build_plan",
+    "PreparedRun",
+    "build_prepared_run",
     "declared_skill_paths",
     "input_digests",
     "render_evaluation_prompt",

@@ -15,7 +15,7 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+    from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
         ResolvedBenchmark,
     )
 

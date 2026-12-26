@@ -14,8 +14,8 @@ import warnings
 
 from treekle import PlainTree, ReadError, from_plain, json_loads
 
-from evalarium.experimental.gabriel.lib.files import write_json
-from evalarium.experimental.gabriel.lib.records import PlainRecord, plain_dict
+from evalarium.experimental.gabriel.shared.lib.files import write_json
+from evalarium.experimental.gabriel.shared.lib.records import PlainRecord, plain_dict
 
 
 if TYPE_CHECKING:

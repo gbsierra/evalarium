@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from evalarium.experimental.gabriel.evals.core.execution.lifecycle import (
-    run_target_phases,
+from evalarium.experimental.gabriel.evals.core.execution.trackinizer_phases import (
+    run_trackinizer_phases,
 )
 
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from treekle import PlainTree
 
 
-class Target:
+class Adapter:
     def __init__(self) -> None:
         self.calls: list[tuple[str, Path | None]] = []
 
@@ -34,19 +34,19 @@ class Target:
 
 
 def test_requested_phases_run_in_order(tmp_path: Path) -> None:
-    target = Target()
+    adapter = Adapter()
     evidence_dir = tmp_path / "run" / "ev"
 
-    evidence = run_target_phases(
-        target,
+    evidence = run_trackinizer_phases(
+        adapter,
         ("prepare", "preflight"),
         evidence_dir=evidence_dir,
     )
-    again = run_target_phases(target, ("preflight",), evidence_dir=evidence_dir)
+    again = run_trackinizer_phases(adapter, ("preflight",), evidence_dir=evidence_dir)
 
     assert evidence == {"preflight": {"ok": True}}
     assert again == evidence
-    assert target.calls == [
+    assert adapter.calls == [
         ("prepare", evidence_dir),
         ("preflight", evidence_dir),
         ("preflight", evidence_dir),
@@ -54,35 +54,37 @@ def test_requested_phases_run_in_order(tmp_path: Path) -> None:
     assert evidence_dir.is_dir()
 
 
-def test_no_phases_need_no_target() -> None:
-    assert run_target_phases(None, ()) == {}
+def test_no_phases_need_no_adapter() -> None:
+    assert run_trackinizer_phases(None, ()) == {}
 
 
 def test_phases_run_without_an_evidence_dir() -> None:
-    target = Target()
+    adapter = Adapter()
 
-    assert run_target_phases(target, ("preflight",)) == {"preflight": {"ok": True}}
-    assert target.calls == [("preflight", None)]
+    assert run_trackinizer_phases(adapter, ("preflight",)) == {
+        "preflight": {"ok": True}
+    }
+    assert adapter.calls == [("preflight", None)]
 
 
 @pytest.mark.parametrize(
-    ("target", "phases", "error", "message"),
+    ("adapter", "phases", "error", "message"),
     [
-        (Target(), ("teardown", "x"), ValueError, "phases: teardown, x"),
-        (None, ("prepare",), ValueError, "require a runtime target"),
-        (Target(), ("collect_artifacts",), TypeError, "'collect_artifacts'"),
-        (Target(), ("restore",), TypeError, "'restore'"),
-        (Target(), ("inspect",), TypeError, "not a mapping|expected"),
+        (Adapter(), ("teardown", "x"), ValueError, "phases: teardown, x"),
+        (None, ("prepare",), ValueError, "require a trackinizer adapter"),
+        (Adapter(), ("collect_artifacts",), TypeError, "'collect_artifacts'"),
+        (Adapter(), ("restore",), TypeError, "'restore'"),
+        (Adapter(), ("inspect",), TypeError, "not a mapping|expected"),
     ],
 )
 def test_bad_phases_are_refused(
-    target: Target | None,
+    adapter: Adapter | None,
     phases: tuple[str, ...],
     error: type[Exception],
     message: str,
 ) -> None:
     with pytest.raises(error, match=message):
-        run_target_phases(target, phases)
+        run_trackinizer_phases(adapter, phases)
 
 
 if __name__ == "__main__":

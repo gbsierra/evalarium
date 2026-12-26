@@ -7,16 +7,17 @@ from treekle import PlainTree, json_loads
 from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     CaseEvaluationResult,
 )
-from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    PanelDefinition,
-    ResolvedBenchmark,
-)
-from evalarium.experimental.gabriel.benchmarks.core.reporting.reports import (
+from evalarium.experimental.gabriel.benchmarks.core.execution.report import (
     BenchmarkReport,
     PanelReport,
     build_benchmark_report,
 )
-from evalarium.experimental.gabriel.lib.files import write_json
+from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
+    BenchmarkCategory,
+    PanelDefinition,
+    ResolvedBenchmark,
+)
+from evalarium.experimental.gabriel.shared.lib.files import write_json
 
 
 if TYPE_CHECKING:
@@ -26,7 +27,13 @@ if TYPE_CHECKING:
 _DEFINITION = ResolvedBenchmark(
     name="bench",
     objective="o",
-    panels=(PanelDefinition(name="p", objective="o", provenance_refs=("r",)),),
+    categories=(
+        BenchmarkCategory(
+            name="c",
+            objective="o",
+            panels=(PanelDefinition(name="p", objective="o", provenance_refs=("r",)),),
+        ),
+    ),
 )
 
 

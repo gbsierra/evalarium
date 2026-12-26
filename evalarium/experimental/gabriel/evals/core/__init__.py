@@ -11,7 +11,7 @@ from evalarium.experimental.gabriel.evals.core.evidence import (
 )
 from evalarium.experimental.gabriel.evals.core.execution import (
     BenchmarkRunExecutor,
-    ExecutionPlan,
+    PreparedRun,
 )
 from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
     Collector,
@@ -36,9 +36,9 @@ __all__ = [
     "EvaluationExecution",
     "EvaluationRun",
     "EvaluationRunner",
-    "ExecutionPlan",
     "Executor",
     "IntegrationBinding",
+    "PreparedRun",
     "aggregate_status",
     "build_comparison",
 ]

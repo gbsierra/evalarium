@@ -1,7 +1,7 @@
 """Local deployment mechanics for a native Trackinizer target.
 
-This module is deliberately separate from the Trackinizer lifecycle adapter.
-The lifecycle adapter invokes Trackinizer's native commands; this component
+This module is deliberately separate from the Trackinizer adapter.
+The adapter invokes Trackinizer's native commands; this component
 owns the optional local process used to make that target reachable. KnowOp or
 another deployment runner can replace it without changing campaign code.
 """

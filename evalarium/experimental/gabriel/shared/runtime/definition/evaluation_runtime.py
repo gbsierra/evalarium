@@ -21,7 +21,7 @@ from evalarium.experimental.gabriel.shared.runtime.definition.native_checkout im
 from evalarium.experimental.gabriel.shared.runtime.definition.sagent_model import (
     SagentModel,
 )
-from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_lifecycle import (
+from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer import (
     Trackinizer,
 )
 from evalarium.lib.userdirs import base_dir_variables
@@ -48,7 +48,7 @@ class EvaluationRuntime:
         trackinizer: Makeable[Trackinizer] = field(
             default_factory=Trackinizer.Config,
         )
-        """Trackinizer graph, lifecycle, and local deployment settings."""
+        """Trackinizer graph, restore, export, and local deployment settings."""
 
     def __init__(self, config: Config) -> None:
         self.config = config

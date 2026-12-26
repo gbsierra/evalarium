@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING
 from configgle import Fig
 from treekle import MutablePlainTree, PlainTree, from_plain, json_loads
 
-from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
-    load_case_manifest,
-)
-from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     BenchmarkCase,
     PanelDefinition,
+)
+from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
+    load_case_manifest,
 )
 
 

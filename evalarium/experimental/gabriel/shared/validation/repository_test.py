@@ -93,7 +93,13 @@ _hidden = protocol
 _BENCHMARK = {
     "name": "b",
     "objective": "o",
-    "panels": [{"name": "p", "objective": "o"}],
+    "categories": [
+        {
+            "name": "c",
+            "objective": "o",
+            "panels": [{"name": "p", "objective": "o"}],
+        },
+    ],
 }
 
 

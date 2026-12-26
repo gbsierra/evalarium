@@ -23,8 +23,8 @@ import inspect
 from configgle import apply_overrides
 from configgle.launch import resolve_config
 
-from evalarium.experimental.gabriel.campaigns.core.execution.executors import (
-    KnowOpNativeExecutor,
+from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
+    KnowOpExecutor,
 )
 from evalarium.experimental.gabriel.evals.core import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
@@ -315,7 +315,7 @@ def _apply_local_runtime(
         local.knowop.executable
         and isinstance(
             config.executor,
-            KnowOpNativeExecutor.Config,
+            KnowOpExecutor.Config,
         )
         and config.executor.knowop is None
     ):
@@ -389,7 +389,7 @@ def _apply_local_values(config: Evaluation.Config, local: LocalRuntimeData) -> N
         if "timeout_seconds" in values and runtime.budget.timeout_seconds is None:
             runtime.budget.timeout_seconds = values["timeout_seconds"]
     executor = config.executor
-    if isinstance(executor, KnowOpNativeExecutor.Config):
+    if isinstance(executor, KnowOpExecutor.Config):
         knowop = values.get("knowop")
         if knowop and executor.knowop is None:
             executor.knowop = Path(knowop).expanduser()

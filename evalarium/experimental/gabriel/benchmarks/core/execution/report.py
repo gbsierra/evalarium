@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from evalarium.experimental.gabriel.lib.files import write_json
-from evalarium.experimental.gabriel.lib.records import plain_dict
+from evalarium.experimental.gabriel.shared.lib.files import write_json
+from evalarium.experimental.gabriel.shared.lib.records import plain_dict
 
 
 if TYPE_CHECKING:
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
         CaseEvaluationResult,
     )
-    from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+    from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
         ResolvedBenchmark,
     )
 

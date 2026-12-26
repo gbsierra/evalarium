@@ -1,4 +1,4 @@
-"""Tests for the declarative benchmark records and their validation."""
+"""Tests for the resolved benchmark facts and their validation."""
 
 from __future__ import annotations
 
@@ -6,12 +6,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     BenchmarkCase,
     BenchmarkCategory,
     CaseManifest,
     CaseSource,
-    MetricDefinition,
     PanelDefinition,
     PanelRecipe,
     ProvenanceEntry,
@@ -94,8 +93,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: BenchmarkCategory(name="c", objective="o", provenance_refs=(" ",)),
         "category provenance references",
     ),
-    (lambda: MetricDefinition(name=" "), "metric name must not"),
-    (lambda: MetricDefinition(name="m", direction="up"), "higher_is_better, "),
     (lambda: BenchmarkCase(case_id=" ", panel="p"), "id, panel, and split"),
     (lambda: BenchmarkCase(case_id="c", panel=" "), "id, panel, and split"),
     (lambda: BenchmarkCase(case_id="c", panel="p", split=" "), "id, panel, and split"),
@@ -211,22 +208,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: PanelDefinition(
             name="p",
             objective="o",
-            metrics=(MetricDefinition(name="m"), MetricDefinition(name="m")),
-        ),
-        "metric names must be unique",
-    ),
-    (
-        lambda: PanelDefinition(
-            name="p",
-            objective="o",
-            suites=(SuiteDefinition(name="s"), SuiteDefinition(name="s")),
-        ),
-        "panel suite names must be unique",
-    ),
-    (
-        lambda: PanelDefinition(
-            name="p",
-            objective="o",
             substrates=(
                 SubstrateReference(owner="o", name="n"),
                 SubstrateReference(owner="o", name="n", kind="data"),
@@ -300,9 +281,17 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: ResolvedBenchmark(
             name="b",
             objective="o",
-            panels=(
-                PanelDefinition(name="p", objective="o"),
-                PanelDefinition(name="p", objective="o"),
+            categories=(
+                BenchmarkCategory(
+                    name="c",
+                    objective="o",
+                    panels=(PanelDefinition(name="p", objective="o"),),
+                ),
+                BenchmarkCategory(
+                    name="d",
+                    objective="o",
+                    panels=(PanelDefinition(name="p", objective="o"),),
+                ),
             ),
         ),
         "benchmark panel names must be unique",
@@ -353,9 +342,13 @@ def _citing(panel: PanelDefinition, *, category_refs: tuple[str, ...] = ()) -> N
     _ = ResolvedBenchmark(
         name="b",
         objective="o",
-        panels=(panel,),
         categories=(
-            BenchmarkCategory(name="c", objective="o", provenance_refs=category_refs),
+            BenchmarkCategory(
+                name="c",
+                objective="o",
+                panels=(panel,),
+                provenance_refs=category_refs,
+            ),
         ),
         provenance=(_entry("known"), _entry("child", parents=("gone",))),
     )
@@ -413,7 +406,13 @@ def test_a_benchmark_whose_references_all_resolve_builds() -> None:
         objective="o",
         repo="r",
         topic="t",
-        panels=(panel, PanelDefinition(name="q", objective="o")),
+        categories=(
+            BenchmarkCategory(
+                name="c",
+                objective="o",
+                panels=(panel, PanelDefinition(name="q", objective="o")),
+            ),
+        ),
         provenance=(_entry("known"), _entry("child", parents=("known",))),
     )
 
@@ -422,7 +421,13 @@ def test_a_benchmark_whose_references_all_resolve_builds() -> None:
         ResolvedBenchmark(
             name="b",
             objective="o",
-            panels=(PanelDefinition(name="p", objective="o"),),
+            categories=(
+                BenchmarkCategory(
+                    name="c",
+                    objective="o",
+                    panels=(PanelDefinition(name="p", objective="o"),),
+                ),
+            ),
         ).repo
         is None
     )
@@ -454,13 +459,8 @@ def test_valid_records_keep_their_optional_fields() -> None:
         transformation="t",
     )
     substrate = SubstrateReference(owner="o", name="n", revision="r")
-    metric = MetricDefinition(name="m", direction="neutral")
 
-    assert (entry.digest, substrate.revision, metric.direction) == (
-        "a" * 64,
-        "r",
-        "neutral",
-    )
+    assert (entry.digest, substrate.revision) == ("a" * 64, "r")
     assert PanelRecipe(name="r", output="out").output == "out"
     assert ScorerReference(owner="o", name="n", revision="r").revision == "r"
 
@@ -471,14 +471,6 @@ def test_valid_records_keep_their_optional_fields() -> None:
 )
 def test_every_suite_tier_is_accepted(tier: str) -> None:
     assert SuiteDefinition(name="s", tier=tier).tier == tier
-
-
-@pytest.mark.parametrize(
-    "direction",
-    ["higher_is_better", "lower_is_better", "neutral"],
-)
-def test_every_metric_direction_is_accepted(direction: str) -> None:
-    assert MetricDefinition(name="m", direction=direction).direction == direction
 
 
 def test_a_digest_may_use_either_hex_case() -> None:

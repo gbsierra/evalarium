@@ -2,13 +2,14 @@
 
 This directory describes a campaign before it runs.
 
-It contains typed Configgle definitions. It does not launch a campaign or
-record its results.
+It contains the typed Configgle `Campaign` definition. It does not launch a
+campaign or record its results.
 
 The basic flow is:
 
 ```text
-definition
+catalog campaign factory
+    → evaluation attaches the campaign
     → evaluation launch
     → campaign execution
 ```
@@ -20,25 +21,29 @@ finalization.
 
 `campaign.py` defines `Campaign`.
 
-It names the campaign and points to its prompts, skills, inputs, and artifact
-policy.
+`Campaign.Config` has:
+
+- `name`
+- `prompt`
+- `skills`
+- `input_manifest`
 
 `Campaign.Config.prompt` uses the generic `Prompt` type from
 [`../../../shared/prompts/definition/`](../../../shared/prompts/definition/).
 
+Concrete factories live in [`../../catalog/`](../../catalog/). Each factory
+returns one `Campaign.Config`.
+
 Runtime settings live in the shared [`shared/runtime/definition/`](../../../shared/runtime/definition/) package.
-They are separate because they are used by evaluations and launchers as well as
-campaigns.
+They are separate because evaluations and launchers own them.
 
 ## Tests
-
-Each definition has a nearby test file:
 
 ```text
 campaign.py       → campaign_test.py
 ```
 
-The tests describe the rules that each definition must enforce.
+The tests describe the rules that the definition must enforce.
 
 ## Where to go next
 

@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from evalarium.experimental.gabriel.evals.core.execution.plan import (
-    ExecutionPlan,
+from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
+    PreparedRun,
     runtime_session_env,
 )
 from evalarium.experimental.gabriel.shared.runtime import (
@@ -15,8 +15,8 @@ from evalarium.experimental.gabriel.shared.runtime import (
 )
 
 
-def _plan() -> ExecutionPlan:
-    return ExecutionPlan(
+def _prepared_run() -> PreparedRun:
+    return PreparedRun(
         campaigns={},
         run_id="r",
         output_dir=Path("out"),
@@ -33,24 +33,24 @@ def _plan() -> ExecutionPlan:
     )
 
 
-def test_a_plan_defaults_its_optional_provenance() -> None:
-    plan = _plan()
+def test_a_prepared_run_defaults_its_optional_provenance() -> None:
+    prepared_run = _prepared_run()
 
-    assert plan.input_digests == {}
-    assert plan.integrations == {}
-    assert plan.base_config_sha256 is None
-    assert plan.resolved_config_sha256 is None
+    assert prepared_run.input_digests == {}
+    assert prepared_run.integrations == {}
+    assert prepared_run.base_config_sha256 is None
+    assert prepared_run.resolved_config_sha256 is None
 
 
-def test_plans_do_not_share_their_default_digests() -> None:
-    plan = _plan()
+def test_prepared_runs_do_not_share_their_default_digests() -> None:
+    prepared_run = _prepared_run()
 
-    assert replace(plan, run_id="s").run_id == "s"
-    assert _plan().input_digests is not plan.input_digests
+    assert replace(prepared_run, run_id="s").run_id == "s"
+    assert _prepared_run().input_digests is not prepared_run.input_digests
 
 
 def test_runtime_session_env_is_empty_without_a_target_or_priml() -> None:
-    assert runtime_session_env(_plan()) == {}
+    assert runtime_session_env(_prepared_run()) == {}
 
 
 def test_runtime_session_env_uses_the_selected_trax_invocation() -> None:
@@ -59,7 +59,7 @@ def test_runtime_session_env_uses_the_selected_trax_invocation() -> None:
     made = target.make()
     made.trax_command = ("trax",)
 
-    env = runtime_session_env(replace(_plan(), selected_target=made))
+    env = runtime_session_env(replace(_prepared_run(), selected_target=made))
 
     assert env["TRAX_EXECUTABLE"] == made.trax_invocation()
     assert "PRIML_RESULT_RUNNER" not in env
@@ -73,7 +73,7 @@ def test_runtime_session_env_builds_the_priml_runner() -> None:
     made.repository = Path("/repo/priml")
     made.python = Path("/usr/bin/python3")
 
-    env = runtime_session_env(replace(_plan(), native_runtimes={"priml": made}))
+    env = runtime_session_env(replace(_prepared_run(), native_runtimes={"priml": made}))
 
     assert env["PRIML_RESULT_RUNNER"].endswith("-m priml")
     assert "/repo/priml" in env["PRIML_RESULT_RUNNER"]
@@ -85,7 +85,9 @@ def test_runtime_session_env_requires_a_priml_interpreter() -> None:
     priml.revision = "local"
 
     with pytest.raises(ValueError, match="python or executable"):
-        runtime_session_env(replace(_plan(), native_runtimes={"priml": priml.make()}))
+        runtime_session_env(
+            replace(_prepared_run(), native_runtimes={"priml": priml.make()})
+        )
 
 
 if __name__ == "__main__":

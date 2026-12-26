@@ -1,4 +1,4 @@
-"""Declarative benchmark definitions."""
+"""Resolved benchmark facts loaded from manifests."""
 
 from __future__ import annotations
 
@@ -142,26 +142,6 @@ class BenchmarkCategory:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class MetricDefinition:
-    """One metric declared by a panel or benchmark."""
-
-    name: str
-    direction: str = "higher_is_better"
-    required: bool = True
-
-    def __post_init__(self) -> None:
-        if not self.name.strip():
-            raise ValueError(
-                "benchmark metric name must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            )
-        if self.direction not in {"higher_is_better", "lower_is_better", "neutral"}:
-            raise ValueError(
-                "benchmark metric direction must be higher_is_better, "  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-                "lower_is_better, or neutral",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            )
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkCase:
     """Stable case identity; payloads remain owned by the panel adapter."""
 
@@ -289,12 +269,9 @@ class PanelDefinition:
 
     name: str
     objective: str
-    substrate: SubstrateReference | None = None
     cases: tuple[BenchmarkCase, ...] = ()
     case_manifests: tuple[str, ...] = ()
     acquisition: str | None = None
-    metrics: tuple[MetricDefinition, ...] = ()
-    suites: tuple[SuiteDefinition, ...] = ()
     resource_limits: Mapping[str, PlainTree] = field(
         default_factory=dict[str, PlainTree],
     )
@@ -327,12 +304,6 @@ class PanelDefinition:
             )
         if self.acquisition is not None and not self.acquisition.strip():
             raise ValueError("benchmark panel acquisition reference must not be empty")
-        metric_names = [metric.name for metric in self.metrics]
-        if len(metric_names) != len(set(metric_names)):
-            raise ValueError("benchmark panel metric names must be unique")
-        suite_names = [suite.name for suite in self.suites]
-        if len(suite_names) != len(set(suite_names)):
-            raise ValueError("benchmark panel suite names must be unique")
         substrate_names = [(item.owner, item.name) for item in self.substrates]
         if len(substrate_names) != len(set(substrate_names)):
             raise ValueError("benchmark panel substrate references must be unique")
@@ -369,10 +340,14 @@ class ResolvedBenchmark:
     runner: str | None = None
     acquisition: str | None = None
     metadata: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
-    panels: tuple[PanelDefinition, ...] = ()
     suites: tuple[SuiteDefinition, ...] = ()
     categories: tuple[BenchmarkCategory, ...] = ()
     provenance: tuple[ProvenanceEntry, ...] = ()
+
+    @property
+    def panels(self) -> tuple[PanelDefinition, ...]:
+        """Return the panels owned by this benchmark's categories."""
+        return tuple(panel for category in self.categories for panel in category.panels)
 
     def __post_init__(self) -> None:
         if not self.name.strip() or not self.objective.strip():
@@ -493,7 +468,6 @@ __all__ = [
     "BenchmarkCategory",
     "CaseManifest",
     "CaseSource",
-    "MetricDefinition",
     "PanelDefinition",
     "PanelRecipe",
     "ProvenanceEntry",

@@ -7,24 +7,22 @@ import json
 import os
 import sys
 
-from configgle import Fig
-
 import pytest
 
 from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
     Benchmark,
 )
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
-from evalarium.experimental.gabriel.campaigns.core.execution import executors
+from evalarium.experimental.gabriel.campaigns.core.execution import executor
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.session import (
     KnowOpRunResult,
     KnowOpRunSpec,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.lifecycle import (
-    TrackinizerLifecycleAdapter,
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.environment import (
+    TrackinizerAdapter,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.executors import (
-    KnowOpNativeExecutor,
+from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
+    KnowOpExecutor,
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.preflight import (
     DeploymentPreflightError,
@@ -66,8 +64,8 @@ def _evaluation(
     if evaluation.target is not None and evaluation.target.service_key_name == "key":
         evaluation.target.service_key_dir = tmp_path
         evaluation.target.url = "https://trackinizer.example"
-        lifecycle = evaluation.lifecycle
-        deployment = getattr(lifecycle, "deployment", None)
+        trackinizer_adapter = evaluation.trackinizer_adapter
+        deployment = getattr(trackinizer_adapter, "deployment", None)
         if deployment is not None:
             deployment.url = evaluation.target.url
     for native in evaluation.runtime.native_runtimes.values():
@@ -131,40 +129,16 @@ class _HostConnection:
 
 def _install_knowop(monkeypatch: pytest.MonkeyPatch) -> _KnowOp:
     fake = _KnowOp()
-    monkeypatch.setattr(executors, "run_knowop", fake.run)
-    monkeypatch.setattr(executors, "KnowOpHostConnection", _HostConnection(fake=fake))
+    monkeypatch.setattr(executor, "run_knowop", fake.run)
+    monkeypatch.setattr(executor, "KnowOpHostConnection", _HostConnection(fake=fake))
     return fake
 
 
-def _executor(**fields: object) -> KnowOpNativeExecutor:
-    config = KnowOpNativeExecutor.Config()
+def _executor(**fields: object) -> KnowOpExecutor:
+    config = KnowOpExecutor.Config()
     for name, value in fields.items():
         setattr(config, name, value)
     return config.make()
-
-
-class _InjectedLifecycle:
-    """Lifecycle stand-in returned by an injected factory."""
-
-    class Config(Fig["_InjectedLifecycle"]):
-        pass
-
-    def __init__(self, config: Config) -> None:
-        self.config = config
-
-
-def test_lifecycle_for_builds_the_selected_target_adapter(tmp_path: Path) -> None:
-    executor = _executor()
-    assert executor.lifecycle_for(_evaluation(tmp_path)) is None
-    adapter = executor.lifecycle_for(
-        _evaluation(tmp_path, target=_target(tmp_path)),
-    )
-    assert adapter is not None
-    injected = _executor(lifecycle_factory=_InjectedLifecycle.Config())
-    assert isinstance(
-        injected.lifecycle_for(_evaluation(tmp_path)),
-        _InjectedLifecycle,
-    )
 
 
 def test_the_default_initial_prompt_starts_the_session(
@@ -247,9 +221,11 @@ def test_a_managed_remote_session_runs_against_its_target(
         result_path=Path("/srv/run/result.json"),
     )
     run_id = "run-12345678"
-    plan = evaluation.prepare_plan(run_id=run_id, native_revisions={"knowop": "r"})
+    prepared_run = evaluation.prepare_run(
+        run_id=run_id, native_revisions={"knowop": "r"}
+    )
 
-    result = executor.execute(evaluation, run_id=run_id, plan=plan)
+    result = executor.execute(evaluation, run_id=run_id, prepared_run=prepared_run)
 
     run_dir = tmp_path / "out/eval/eval" / run_id
     assert (result.status, result.run_id) == ("complete", run_id)
@@ -808,13 +784,13 @@ def test_a_campaign_without_an_input_manifest_has_no_contract(
     assert "input contract" not in prompt
 
 
-def test_a_trackinizer_lifecycle_takes_the_declared_exports(tmp_path: Path) -> None:
+def test_a_trackinizer_adapter_takes_the_declared_exports(tmp_path: Path) -> None:
     target = TrackinizerGraph.Config()
     target.name = "t"
     config = Trackinizer.Config()
     config.initial_export = tmp_path / "seed.jsonl"
     config.final_export = True
-    adapter = TrackinizerLifecycleAdapter(config.make())
+    adapter = TrackinizerAdapter(config.make())
     adapter.bind(target.make())
 
     assert adapter.target is not None

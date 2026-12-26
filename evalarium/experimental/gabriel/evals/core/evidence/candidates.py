@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from treekle import PlainTree, from_plain
 
-from evalarium.experimental.gabriel.lib.records import PlainRecord, plain_dict
+from evalarium.experimental.gabriel.shared.lib.records import PlainRecord, plain_dict
 
 
 if TYPE_CHECKING:

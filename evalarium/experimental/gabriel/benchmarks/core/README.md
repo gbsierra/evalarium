@@ -1,21 +1,28 @@
 # Benchmark core
 
-`benchmarks.core` contains the domain-neutral building blocks shared by every
-benchmark family. It owns Configgle benchmark definitions, panel and case manifests,
-provenance, execution contracts, normalized results,
-reports, and benchmark validation.
+`benchmarks.core` is the domain-neutral measurement library shared by every
+benchmark family. Catalog packages bind native adapters. Evaluation launch
+runs a bound benchmark through `BenchmarkRunExecutor`.
 
-It must not import campaign runtimes or a concrete benchmark family. Campaigns
-and evals may compose benchmark definitions, while WeSearch, Sagent, and
-Trackinizer benchmark packages depend on this package for their common
-contracts.
-
-Large datasets, indexes, traces, and run outputs remain outside Git. Core only
+It must not import campaign runtimes or a concrete benchmark family.
+Large datasets, indexes, traces, and run outputs remain outside Git. Core
 declares and verifies them; it never downloads data implicitly.
 
-## Canonical benchmark model
+## Layout
 
-The only user-facing benchmark hierarchy is:
+| Path | Responsibility |
+| --- | --- |
+| [`definition/benchmark.py`](definition/benchmark.py) | Configgle recipe: facts path, suite, selected panels, and panel adapters |
+| [`manifest/facts.py`](manifest/facts.py) | Resolved facts: topic, category, panel, case, suite, provenance |
+| [`manifest/loaders.py`](manifest/loaders.py) | Load `facts.json` and `cases.json` into those facts |
+| [`manifest/manifests.py`](manifest/manifests.py) | Case-manifest provenance checks |
+| [`execution/contracts.py`](execution/contracts.py) | Panel executor, evaluator, and case-provider protocols, plus case results |
+| [`execution/providers.py`](execution/providers.py) | `ManifestCaseProvider` |
+| [`execution/prepare.py`](execution/prepare.py) | Load a made recipe and select the panels to run |
+| [`execution/runner.py`](execution/runner.py) | Run the selected panels and collect case results |
+| [`execution/report.py`](execution/report.py) | Aggregate case results into `BenchmarkReport` |
+
+## Hierarchy
 
 ```text
 Repo
@@ -25,105 +32,30 @@ Repo
             └── Case
 ```
 
-These names have one responsibility each:
+The factual hierarchy lives in `facts.json` under categories and is loaded
+into `ResolvedBenchmark`. Categories own the panels.
+`ResolvedBenchmark.panels` is that category panel list. `Benchmark.Config`
+names that manifest, selects a suite or panels, and injects panel adapters.
+The repository owner is the `repo` field on the factual benchmark.
 
-- `Repo` identifies the Rekursiv system being measured.
-- `Topic` identifies the capability or research question.
-- `Category` groups panels that measure related capabilities.
-- `Panel` identifies one concrete measurement surface.
-- `Case` identifies one stable unit evaluated by a panel.
+`PanelDefinition.cases` holds executable cases when they are already
+materialized. A panel may instead declare `case_manifests`; then a
+`BenchmarkCaseProvider` materializes cases at run time.
 
-There is no flat component/task model in the canonical benchmark API. A
-manifest must describe panels and cases through this hierarchy; a flat task
-list is not silently converted into a benchmark.
+A panel executor implements `execute_panel`. A panel evaluator implements
+`evaluate_panel`. The runner passes the selected cases together and collects
+one result per case.
 
-## Benchmark definition boundaries
-
-At the package level, the canonical ownership path is:
-
-```text
-benchmarks/<repo>/<topic>/
-└── categories/<category>/
-    └── panels/<panel>/
-```
-
-`repo` is the Rekursiv system being measured (for example, `wesearch`,
-`sagent`, or `trackinizer`). `topic` is the holistic measurement program.
-Every active benchmark definition declares both identities.
-
-The factual hierarchy lives in `facts.json` and is loaded into
-`ResolvedBenchmark`. `definition/benchmark.py` is the Configgle binding:
-`Benchmark.Config` names that factual manifest and injects panel adapters.
-The repository owner is the `repo` field on the factual benchmark, not a
-Configgle field.
-
-Benchmark packages use the following ownership hierarchy:
+## How a run flows
 
 ```text
-Repo
-└── Topic
-    └── Category
-        └── Panel
-            ├── substrate references
-            ├── case manifests
-            └── provenance references
+Benchmark.Config
+  → load_benchmark_from_config()
+  → panels_for_benchmark_run()
+  → run_benchmark()
+  → panel executor and evaluator
+  → BenchmarkReport
 ```
 
-`definition/` contains only `Benchmark.Config` and `Panel.Config`. These are
-the Configgle definitions used for adapter binding and A/B variation. The
-`manifest/` package loads factual manifests into resolved `ResolvedBenchmark`,
-`BenchmarkCategory`, `PanelDefinition`, and `BenchmarkCase` objects.
-
-`PanelDefinition` describes a measurement surface; it does not own or
-reimplement the native runner. `SubstrateReference` identifies the source
-material, while `PanelRecipe` describes transformations or explicit
-augmentations applied to that material. `ProvenanceEntry` records source,
-derivation, synthetic, controlled, and generated lineage.
-
-`PanelDefinition.cases` contains executable cases when they are already
-materialized. A benchmark may instead declare `case_manifests`; in that case a
-Configgle-injected `BenchmarkCaseProvider` materializes cases lazily from the
-owning benchmark's data source at run time. Core never assumes that a large
-dataset is embedded in the definition.
-
-`Panel.Config` injects the panel executor, evaluator, and case provider.
-The evaluation bridge discovers those bindings from the Configgle benchmark
-recipe. Benchmark packages therefore own their native adapters without
-requiring every eval to duplicate the adapter registry.
-
-Adapters may be case-level (`execute`/`evaluate`) or panel-batch-level
-(`execute_panel`/`evaluate_panel`). The batch form is intentional: native
-benchmarks that share a process, index, server, stateful memory, or evaluator
-lifecycle can remain one native program. The core runner normalizes their
-case-level results without forcing them into a fabricated per-case interface.
-
-Categories group panels by capability. They are not themselves source
-substrates. A benchmark defines available panels; evaluations select panels
-and splits. Factual manifests may publish named selections, but benchmark core
-does not require every benchmark to define suites.
-shared runner and evaluator code remains in the owning category or native
-repository.
-
-Active benchmark definitions should record provenance on the facts document
-and panel or case provenance references. Large source assets remain external
-to the repository; the definition records their URI, revision, digest,
-acquisition status, and transformation history.
-
-## Standard benchmark README / operator-guide sections
-
-The catalog documentation standard is
-[`../DOCUMENTATION.md`](../DOCUMENTATION.md). Every live topic, category,
-panel, and small-panel case needs that documentation before it is reusable.
-
-Every benchmark family's `README.md` should cover:
-
-1. What the benchmark measures (and what it deliberately excludes).
-2. Categories, panels, and active vs. expansion vs. deferred status.
-3. Storage breakdown (source data, expanded assets, model weights, generated
-   evaluation state) and why disk size is not a scientific weight.
-4. Workload scale, suite sizes, and protected-suite rules.
-5. Cost tiers, input-data policy (`implicit_download: false`), and exact
-   local cache layout.
-6. Gold isolation, evaluation ladder (`evals/`), and standardized resource phases.
-7. Native metrics (no forced cross-panel average), licenses, known gaps, and an
-   operator checklist.
+Evaluation launch owns receipts and comparison. Catalog documentation rules
+live in [`../DOCUMENTATION.md`](../DOCUMENTATION.md).

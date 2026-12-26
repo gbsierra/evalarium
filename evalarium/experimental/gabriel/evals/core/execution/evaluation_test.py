@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import json
 
-from configgle import Fig, Makeable
+from configgle import Fig
 
 import pytest
 
@@ -13,6 +13,9 @@ from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import 
     Panel,
 )
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.environment import (
+    TrackinizerAdapter,
+)
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
 )
@@ -26,8 +29,12 @@ from evalarium.experimental.gabriel.evals.core.execution.results import (
     ExecutionResult,
 )
 from evalarium.experimental.gabriel.evals.core.execution.runner import EvaluationRunner
-from evalarium.experimental.gabriel.lib.files import sha256
+from evalarium.experimental.gabriel.shared.lib.files import sha256
 from evalarium.experimental.gabriel.shared.prompts import Prompt
+from evalarium.experimental.gabriel.shared.runtime import (
+    EvaluationRuntime,
+    TrackinizerGraph,
+)
 
 
 if TYPE_CHECKING:
@@ -53,10 +60,10 @@ class NoOpExecutor:
         eval_run: Evaluation,
         *,
         run_id: str,
-        plan: object | None = None,
+        prepared_run: object | None = None,
     ) -> ExecutionResult:
         """Return a configured result without invoking native tools."""
-        del plan
+        del prepared_run
         return ExecutionResult(
             status=self.status,
             diagnostics={"note": self.note, "evaluation": eval_run.name},
@@ -76,7 +83,7 @@ def _config(name: str) -> Evaluation.Config:
 
 def test_one_complete_evaluation_runs() -> None:
     evaluation = Evaluation(_config("one"))
-    assert evaluation.prepare_plan(run_id="check").run_id == "check"
+    assert evaluation.prepare_run(run_id="check").run_id == "check"
     receipt = evaluation.run(run_id="run")
     assert receipt.eval_id == "one"
     assert receipt.status == "complete"
@@ -144,9 +151,9 @@ class _BoomExecutor:
         eval_run: Evaluation,
         *,
         run_id: str,
-        plan: object | None = None,
+        prepared_run: object | None = None,
     ) -> ExecutionResult:
-        del eval_run, run_id, plan
+        del eval_run, run_id, prepared_run
         raise RuntimeError("boom")
 
 
@@ -164,9 +171,9 @@ class _FailedExecutor:
         eval_run: Evaluation,
         *,
         run_id: str,
-        plan: object | None = None,
+        prepared_run: object | None = None,
     ) -> ExecutionResult:
-        del eval_run, plan
+        del eval_run, prepared_run
         return ExecutionResult(
             status="failed",
             failure_reason="panel failed",
@@ -212,8 +219,8 @@ def test_evaluation_requires_a_research_subject() -> None:
 
 
 def test_validation_does_not_execute() -> None:
-    plan = Evaluation.validate(_config("one"))
-    assert plan.run_id == "validate-one"
+    prepared_run = Evaluation.validate(_config("one"))
+    assert prepared_run.run_id == "validate-one"
 
 
 def test_benchmark_evaluation_runs_without_a_campaign_executor(tmp_path: Path) -> None:
@@ -368,85 +375,68 @@ def test_evaluation_run_records_prompt_and_input_digests(tmp_path: Path) -> None
     assert receipt.input_digests[input_path.name] == sha256(input_path)
 
 
-_LIFECYCLE_EVENTS: list[str] = []
+_PHASE_EVENTS: list[str] = []
 
 
-class _FakeLifecycle:
-    """Lifecycle fake that records requested phases in call order."""
+class _FakeTrackinizerAdapter:
+    """Trackinizer adapter fake that records requested phases in call order."""
 
-    class Config(Fig["_FakeLifecycle"]):
+    class Config(Fig["_FakeTrackinizerAdapter"]):
         pass
 
     def __init__(self, config: Config) -> None:
         del config
 
     def preflight(self) -> None:
-        _LIFECYCLE_EVENTS.append("preflight")
+        _PHASE_EVENTS.append("preflight")
 
     def prepare(self) -> None:
-        _LIFECYCLE_EVENTS.append("prepare")
+        _PHASE_EVENTS.append("prepare")
 
     def restore(self) -> None:
-        _LIFECYCLE_EVENTS.append("restore")
+        _PHASE_EVENTS.append("restore")
 
     def inspect(self) -> None:
-        _LIFECYCLE_EVENTS.append("inspect")
+        _PHASE_EVENTS.append("inspect")
 
     def collect_artifacts(self) -> None:
-        _LIFECYCLE_EVENTS.append("collect_artifacts")
+        _PHASE_EVENTS.append("collect_artifacts")
 
 
-class _LifecycleExecutor:
-    """Campaign executor that injects a lifecycle without native work."""
+def test_evaluation_builds_trackinizer_adapter_for_a_sagent_graph(
+    tmp_path: Path,
+) -> None:
+    config = _config("trackinizer-graph")
+    runtime = EvaluationRuntime.Config()
+    graph = TrackinizerGraph.Config()
+    graph.name = "t"
+    runtime.trackinizer.graph = graph
+    config.runtime = runtime
 
-    class Config(Fig["_LifecycleExecutor"]):
-        lifecycle_phases: tuple[str, ...] = ()
-        """Target lifecycle phases requested around native execution."""
+    evaluation = Evaluation(config, output_dir=tmp_path)
 
-        lifecycle_factory: Makeable[_FakeLifecycle] | None = None
-        """Optional lifecycle implementation for the selected target."""
-
-    def __init__(self, config: Config) -> None:
-        self.lifecycle_phases = config.lifecycle_phases
-        self.lifecycle_factory = config.lifecycle_factory
-
-    def lifecycle_for(  # house-ignore[fluent-name] -- Evaluation looks up this lifecycle hook by name.
-        self,
-        eval_run: Evaluation,
-    ) -> _FakeLifecycle | None:
-        del eval_run
-        if self.lifecycle_factory is None:
-            return None
-        return self.lifecycle_factory.make()
-
-    def execute(
-        self,
-        eval_run: Evaluation,
-        *,
-        run_id: str,
-        plan: object | None = None,
-    ) -> ExecutionResult:
-        del eval_run, plan
-        return ExecutionResult(status="complete", run_id=run_id)
+    assert isinstance(evaluation.trackinizer_adapter, TrackinizerAdapter)
+    assert evaluation.trackinizer_adapter.target is evaluation.target
+    assert (
+        Evaluation(_config("no-graph"), output_dir=tmp_path).trackinizer_adapter is None
+    )
 
 
-def test_evaluation_runs_injected_lifecycle_phases_in_order(tmp_path: Path) -> None:
-    _LIFECYCLE_EVENTS.clear()
-    executor = _LifecycleExecutor.Config()
-    executor.lifecycle_factory = _FakeLifecycle.Config()
-    executor.lifecycle_phases = (
+def test_evaluation_runs_injected_trackinizer_phases_in_order(tmp_path: Path) -> None:
+    _PHASE_EVENTS.clear()
+    config = _config("trackinizer-phases")
+    config.trackinizer_adapter_factory = _FakeTrackinizerAdapter.Config()
+    config.trackinizer_phases = (
         "preflight",
         "prepare",
         "restore",
         "inspect",
         "collect_artifacts",
     )
-    config = _config("lifecycle")
-    config.executor = executor
 
-    Evaluation(config, output_dir=tmp_path).run(run_id="lifecycle")
+    Evaluation(config, output_dir=tmp_path).run(run_id="trackinizer-phases")
 
-    assert _LIFECYCLE_EVENTS == [
+    assert _PHASE_EVENTS == [
         "preflight",
         "prepare",
         "restore",

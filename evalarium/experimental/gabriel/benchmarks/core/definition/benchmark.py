@@ -18,8 +18,8 @@ from configgle import Fig, Makeable
 
 from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     BenchmarkCaseProvider,
-    PanelEvaluator,
-    PanelExecutor,
+    BenchmarkEvaluator,
+    BenchmarkExecutor,
 )
 
 
@@ -62,11 +62,11 @@ class Panel:
     """Configurable execution binding for one research-substrate panel."""
 
     class Config(Fig["Panel"]):
-        executor: Makeable[PanelExecutor] | None = None
-        """Injected case-level or native batch executor."""
+        executor: Makeable[BenchmarkExecutor] | None = None
+        """Injected panel executor."""
 
-        evaluator: Makeable[PanelEvaluator] | None = None
-        """Injected case-level or native batch evaluator."""
+        evaluator: Makeable[BenchmarkEvaluator] | None = None
+        """Injected panel evaluator."""
 
         case_provider: Makeable[BenchmarkCaseProvider] | None = None
         """Lazy source-backed case materializer for this panel."""

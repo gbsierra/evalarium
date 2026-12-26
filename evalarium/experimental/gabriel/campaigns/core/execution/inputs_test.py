@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING
 import json
 
 from evalarium.experimental.gabriel.campaigns.core.execution.inputs import (
-    declared_input_paths,
+    list_campaign_input_recipe_files,
+    read_campaign_input_recipe,
 )
 
 
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_declared_input_paths_include_the_manifest_and_local_acquisition_files(
+def test_recipe_files_include_the_manifest_and_acquisition_files(
     tmp_path: Path,
 ) -> None:
     manifest = tmp_path / "manifest.json"
@@ -24,8 +25,13 @@ def test_declared_input_paths_include_the_manifest_and_local_acquisition_files(
         encoding="utf-8",
     )
 
-    assert declared_input_paths(manifest) == (manifest, acquisition)
-    assert declared_input_paths(None) == ()
+    assert list_campaign_input_recipe_files(manifest) == (manifest, acquisition)
+    assert list_campaign_input_recipe_files(None) == ()
+    assert read_campaign_input_recipe(manifest) == (
+        f"# {manifest}\n{manifest.read_text(encoding='utf-8').strip()}\n\n"
+        f"# {acquisition}\n{{}}"
+    )
+    assert read_campaign_input_recipe(None) == ""
 
 
 if __name__ == "__main__":

@@ -9,12 +9,13 @@ from typing import TYPE_CHECKING
 from configgle import Fig
 from treekle import PlainTree
 
+from evalarium.experimental.gabriel.benchmarks.core.execution.prepare import (
+    load_benchmark_from_config,
+    panels_for_benchmark_run,
+)
 from evalarium.experimental.gabriel.benchmarks.core.execution.runner import (
     BenchmarkRun,
     run_benchmark,
-)
-from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
-    load_benchmark_from_config,
 )
 from evalarium.experimental.gabriel.evals.core.execution.results import (
     ExecutionResult,
@@ -29,17 +30,18 @@ if TYPE_CHECKING:
     )
     from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
         BenchmarkCaseProvider,
-        PanelEvaluator,
-        PanelExecutor,
+        BenchmarkEvaluator,
+        BenchmarkExecutor,
     )
-    from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-        PanelDefinition,
+    from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
         ResolvedBenchmark,
     )
     from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
         Evaluation,
     )
-    from evalarium.experimental.gabriel.evals.core.execution.plan import ExecutionPlan
+    from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
+        PreparedRun,
+    )
 
 
 class BenchmarkRunExecutor:
@@ -71,7 +73,7 @@ class BenchmarkRunExecutor:
         eval_run: Evaluation,
         *,
         run_id: str,
-        plan: ExecutionPlan | None = None,
+        prepared_run: PreparedRun | None = None,
         candidate: Mapping[str, PlainTree] | None = None,
     ) -> ExecutionResult:
         """Run the selected benchmark panels and normalize their reports.
@@ -79,7 +81,7 @@ class BenchmarkRunExecutor:
         Args:
           eval_run: The evaluation; its named benchmarks are executed.
           run_id: The run.
-          plan: The prepared plan; prepared here when not given.
+          prepared_run: The prepared run; prepared here when not given.
           candidate: Candidate context from a campaign stage.
 
         Returns:
@@ -99,10 +101,11 @@ class BenchmarkRunExecutor:
                 },
                 run_id=run_id,
             )
-        resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
+        if prepared_run is None:
+            prepared_run = eval_run.prepare_run(run_id=run_id)
         try:
             runs = [
-                self._run(benchmark, resolved_plan, candidate or {})
+                self._run(benchmark, prepared_run, candidate or {})
                 for benchmark in self._benchmarks(eval_run)
             ]
         except Exception as error:  # noqa: BLE001 -- Any adapter failure becomes a failed result.
@@ -141,7 +144,7 @@ class BenchmarkRunExecutor:
     def _run(
         self,
         component: Benchmark,
-        plan: ExecutionPlan,
+        prepared_run: PreparedRun,
         candidate: Mapping[str, PlainTree],
     ) -> tuple[BenchmarkRun, Path]:
         """Run one benchmark and write its report."""
@@ -152,11 +155,11 @@ class BenchmarkRunExecutor:
             evaluators=evaluators,
             candidate=dict(candidate),
             runtime=dict(self.runtime),
-            panels=self._selected_panels(component, definition),
+            panels=panels_for_benchmark_run(component, definition),
             case_providers=case_providers,
         )
         return run, run.report.write(
-            plan.output_dir / f"benchmark_{definition.name}.json",
+            prepared_run.output_dir / f"benchmark_{definition.name}.json",
         )
 
     def _benchmarks(self, eval_run: Evaluation) -> tuple[Benchmark, ...]:
@@ -167,52 +170,18 @@ class BenchmarkRunExecutor:
             )
         return tuple(eval_run.benchmarks.values())
 
-    def _selected_panels(
-        self,
-        benchmark: Benchmark,
-        definition: ResolvedBenchmark,
-    ) -> tuple[PanelDefinition, ...]:
-        """Return the panels selected by this benchmark use."""
-        selected = definition.panels
-        if benchmark.suite is not None:
-            suite = next(
-                (item for item in definition.suites if item.name == benchmark.suite),
-                None,
-            )
-            if suite is None:
-                raise ValueError(f"unknown benchmark suite: {benchmark.suite!r}")
-            selected = _within(selected, suite.panels)
-        selected = _within(selected, benchmark.selected_panels)
-        if not selected:
-            raise ValueError(
-                "benchmark selection contains no panels",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
-            )
-        return selected
-
-
-def _within(
-    panels: tuple[PanelDefinition, ...],
-    allowed: tuple[str, ...],
-) -> tuple[PanelDefinition, ...]:
-    """Return the panels named by identity or name; all when none are named."""
-    if not allowed:
-        return panels
-    return tuple(
-        panel for panel in panels if panel.identity in allowed or panel.name in allowed
-    )
-
 
 def _topic(
     topic: Benchmark,
 ) -> tuple[
     ResolvedBenchmark,
-    dict[str, PanelExecutor],
-    dict[str, PanelEvaluator],
+    dict[str, BenchmarkExecutor],
+    dict[str, BenchmarkEvaluator],
     dict[str, BenchmarkCaseProvider],
 ]:
     """Load a benchmark with the panel adapters it injects."""
-    executors: dict[str, PanelExecutor] = {}
-    evaluators: dict[str, PanelEvaluator] = {}
+    executors: dict[str, BenchmarkExecutor] = {}
+    evaluators: dict[str, BenchmarkEvaluator] = {}
     case_providers: dict[str, BenchmarkCaseProvider] = {}
     for identity, panel in topic.panels.items():
         if panel.executor is not None:

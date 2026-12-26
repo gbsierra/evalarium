@@ -19,7 +19,7 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     BenchmarkExecutionResult,
     CaseEvaluationResult,
 )
-from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     BenchmarkCase,
     PanelDefinition,
 )
@@ -45,15 +45,15 @@ class FakePanelExecutor:
     def __init__(self, config: Config) -> None:
         self.fail = config.fail
 
-    def execute(
+    def execute_panel(
         self,
         *,
         panel: PanelDefinition,
-        case: BenchmarkCase,
+        cases: tuple[BenchmarkCase, ...],
         candidate: Mapping[str, object],
         runtime: Mapping[str, object],
     ) -> BenchmarkExecutionResult:
-        del panel, case
+        del panel, cases
         if self.fail or candidate.get("fail"):
             raise RuntimeError("panel failed")
         return BenchmarkExecutionResult(
@@ -71,32 +71,35 @@ class FakePanelEvaluator:
     def __init__(self, config: Config) -> None:
         del config
 
-    def evaluate(
+    def evaluate_panel(
         self,
         *,
         panel: PanelDefinition,
-        case: BenchmarkCase,
+        cases: tuple[BenchmarkCase, ...],
         execution: BenchmarkExecutionResult,
-    ) -> CaseEvaluationResult:
-        return CaseEvaluationResult(
-            benchmark="example",
-            panel=panel.identity,
-            case_id=case.case_id,
-            split=case.split,
-            status="complete",
-            metrics={
-                "score": 0.75,
-                **{
-                    f"saw_{key}": 1.0
-                    for key in (
-                        "candidate_manifest",
-                        "extra",
-                        "knob",
-                        "mode",
-                    )
-                    if key in execution.output
+    ) -> tuple[CaseEvaluationResult, ...]:
+        return tuple(
+            CaseEvaluationResult(
+                benchmark="example",
+                panel=panel.identity,
+                case_id=case.case_id,
+                split=case.split,
+                status="complete",
+                metrics={
+                    "score": 0.75,
+                    **{
+                        f"saw_{key}": 1.0
+                        for key in (
+                            "candidate_manifest",
+                            "extra",
+                            "knob",
+                            "mode",
+                        )
+                        if key in execution.output
+                    },
                 },
-            },
+            )
+            for case in cases
         )
 
 
@@ -232,12 +235,12 @@ def test_a_named_benchmark_runs_its_panels(tmp_path: Path) -> None:
 
 def test_candidate_context_reaches_panels(tmp_path: Path) -> None:
     run = _evaluation(tmp_path, _executor(), benchmark=_benchmark(tmp_path))
-    plan = run.prepare_plan(run_id="planned")
+    prepared_run = run.prepare_run(run_id="planned")
 
     result = _executes(run).execute(
         run,
         run_id="r1",
-        plan=plan,
+        prepared_run=prepared_run,
         candidate={"candidate_manifest": {}},
     )
 

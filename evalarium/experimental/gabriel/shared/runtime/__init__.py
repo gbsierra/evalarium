@@ -16,14 +16,14 @@ from evalarium.experimental.gabriel.shared.runtime.definition.native_checkout im
 from evalarium.experimental.gabriel.shared.runtime.definition.sagent_model import (
     SagentModel,
 )
+from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer import (
+    Trackinizer,
+)
 from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_deployment import (
     TrackinizerDeployment,
 )
 from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_graph import (
     TrackinizerGraph,
-)
-from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_lifecycle import (
-    Trackinizer,
 )
 from evalarium.experimental.gabriel.shared.runtime.local import (
     LocalKnowOpTarget,

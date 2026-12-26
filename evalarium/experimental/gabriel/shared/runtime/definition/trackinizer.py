@@ -1,4 +1,4 @@
-"""Trackinizer graph, lifecycle, and local deployment declared by an evaluation."""
+"""Trackinizer graph, restore, export, and local deployment declared by an evaluation."""
 
 from __future__ import annotations
 

@@ -14,10 +14,9 @@ below support that campaign boundary and preserve native ownership.
 
 - `knowop/session.py` binds KnowOp's CLI: launch argv, status, journal download,
   stop, and a managed host connection.
-- `knowop/run.py` keeps the existing launch sequence: retry, first prompt, wait,
-  and timeout stop.
+- `knowop/run.py` sequences launch retry, first prompt, wait, and timeout stop.
 - `trackinizer/send.py` delivers the first session prompt through `trax send`.
-- `trackinizer/lifecycle.py` coordinates Trackinizer setup, inspection,
+- `trackinizer/environment.py` coordinates Trackinizer setup, inspection,
   restoration, and artifact collection when an evaluation requests those phases.
 - `trackinizer/deployment.py` starts and stops the local Trackinizer process.
 

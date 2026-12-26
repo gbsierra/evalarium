@@ -11,22 +11,22 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.ses
     KnowOpRunSpec,
     validate_knowop_connection,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.lifecycle import (
-    TrackinizerLifecycleAdapter,
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.environment import (
+    TrackinizerAdapter,
     inspect_trackinizer_target,
     probe_trackinizer_server,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.executors import (
-    KnowOpNativeExecutor,
+from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
+    KnowOpExecutor,
 )
 
 
 __all__ = [
     "Campaign",
-    "KnowOpNativeExecutor",
+    "KnowOpExecutor",
     "KnowOpRunResult",
     "KnowOpRunSpec",
-    "TrackinizerLifecycleAdapter",
+    "TrackinizerAdapter",
     "inspect_trackinizer_target",
     "probe_trackinizer_server",
     "run_knowop",

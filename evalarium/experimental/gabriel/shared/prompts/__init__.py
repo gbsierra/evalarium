@@ -1,4 +1,4 @@
-"""Shared prompt types and rendering."""
+"""Shared prompt types, rendering, and reusable markdown blocks."""
 
 from evalarium.experimental.gabriel.shared.prompts.definition.prompt import (
     Prompt,

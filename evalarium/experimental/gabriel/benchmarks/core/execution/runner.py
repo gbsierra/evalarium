@@ -12,28 +12,26 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
-    BenchmarkBatchEvaluator,
-    BenchmarkBatchExecutor,
     BenchmarkCaseProvider,
+    BenchmarkEvaluator,
     BenchmarkExecutionResult,
+    BenchmarkExecutor,
     CaseEvaluationResult,
-    PanelEvaluator,
-    PanelExecutor,
 )
-from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    ResolvedBenchmark,
-)
-from evalarium.experimental.gabriel.benchmarks.core.reporting.reports import (
+from evalarium.experimental.gabriel.benchmarks.core.execution.report import (
     BenchmarkReport,
     build_benchmark_report,
     case_identity,
+)
+from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
+    ResolvedBenchmark,
 )
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+    from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
         BenchmarkCase,
         PanelDefinition,
     )
@@ -51,8 +49,8 @@ class BenchmarkRun:
 def run_benchmark(
     definition: ResolvedBenchmark,
     *,
-    executors: Mapping[str, PanelExecutor],
-    evaluators: Mapping[str, PanelEvaluator],
+    executors: Mapping[str, BenchmarkExecutor],
+    evaluators: Mapping[str, BenchmarkEvaluator],
     candidate: Mapping[str, object] | None = None,
     runtime: Mapping[str, object] | None = None,
     panels: Iterable[PanelDefinition] | None = None,
@@ -91,7 +89,9 @@ def run_benchmark(
             if provider is None
             else tuple(provider.cases(panel=panel, runtime=runtime))
         )
-        expected_cases.extend(case_identity(panel.identity, case.case_id) for case in cases)
+        expected_cases.extend(
+            case_identity(panel.identity, case.case_id) for case in cases
+        )
         results.extend(
             _run_panel(
                 definition,
@@ -119,48 +119,12 @@ def _run_panel(
     panel: PanelDefinition,
     cases: tuple[BenchmarkCase, ...],
     *,
-    executor: PanelExecutor | None,
-    evaluator: PanelEvaluator | None,
+    executor: BenchmarkExecutor | None,
+    evaluator: BenchmarkEvaluator | None,
     candidate: Mapping[str, object],
     runtime: Mapping[str, object],
 ) -> list[CaseEvaluationResult]:
-    """Run one panel's cases through its adapters, one at a time or as a batch."""
-    if isinstance(executor, BenchmarkBatchExecutor) or isinstance(
-        evaluator,
-        BenchmarkBatchEvaluator,
-    ):
-        if not (
-            isinstance(executor, BenchmarkBatchExecutor)
-            and isinstance(evaluator, BenchmarkBatchEvaluator)
-        ):
-            reason = "panel batch adapters must provide both execute_panel and evaluate_panel"  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            return [_failed_result(definition, panel, case, reason) for case in cases]
-        try:
-            execution = executor.execute_panel(
-                panel=panel,
-                cases=cases,
-                candidate=candidate,
-                runtime=runtime,
-            )
-            _require(execution, BenchmarkExecutionResult, "panel batch executor")
-            by_case = _by_case(
-                evaluator.evaluate_panel(panel=panel, cases=cases, execution=execution),
-            )
-        except Exception as error:  # noqa: BLE001 -- An adapter failure fails its cases.
-            return [
-                _failed_result(definition, panel, case, str(error)) for case in cases
-            ]
-        return [
-            _with_panel_identity(by_case[case.case_id], panel)
-            if case.case_id in by_case
-            else _failed_result(
-                definition,
-                panel,
-                case,
-                "panel batch evaluator omitted the declared case",
-            )
-            for case in cases
-        ]
+    """Run one panel's selected cases through its adapters."""
     if executor is None or evaluator is None:
         missing: list[str] = []
         if executor is None:
@@ -169,31 +133,42 @@ def _run_panel(
             missing.append("evaluator")
         reason = f"panel {' and '.join(missing)} not registered"
         return [_unavailable_result(definition, panel, case, reason) for case in cases]
-    results: list[CaseEvaluationResult] = []
-    for case in cases:
-        try:
-            execution = executor.execute(
-                panel=panel,
-                case=case,
-                candidate=candidate,
-                runtime=runtime,
-            )
-            _require(execution, BenchmarkExecutionResult, "executor")
-            result = evaluator.evaluate(panel=panel, case=case, execution=execution)
+    try:
+        execution = executor.execute_panel(
+            panel=panel,
+            cases=cases,
+            candidate=candidate,
+            runtime=runtime,
+        )
+        _require(execution, BenchmarkExecutionResult, "executor")
+        scored = tuple(
+            evaluator.evaluate_panel(panel=panel, cases=cases, execution=execution),
+        )
+        for result in scored:
             _require(result, CaseEvaluationResult, "evaluator")
-            results.append(_with_panel_identity(result, panel))
-        except Exception as error:  # noqa: BLE001 -- An adapter failure fails its case.
-            results.append(_failed_result(definition, panel, case, str(error)))
-    return results
+        by_case = _by_case(scored)
+    except Exception as error:  # noqa: BLE001 -- An adapter failure fails its cases.
+        return [_failed_result(definition, panel, case, str(error)) for case in cases]
+    return [
+        _with_panel_identity(by_case[case.case_id], panel)
+        if case.case_id in by_case
+        else _failed_result(
+            definition,
+            panel,
+            case,
+            "panel evaluator omitted the declared case",
+        )
+        for case in cases
+    ]
 
 
 def _by_case(scored: Iterable[CaseEvaluationResult]) -> dict[str, CaseEvaluationResult]:
-    """Index a batch evaluator's results by case id, refusing duplicates."""
+    """Index an evaluator's results by case id, refusing duplicates."""
     results = tuple(scored)
     by_case = {result.case_id: result for result in results}
     if len(by_case) != len(results):
         raise ValueError(
-            "panel batch evaluator returned duplicate case ids",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            "panel evaluator returned duplicate case ids",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
         )
     return by_case
 

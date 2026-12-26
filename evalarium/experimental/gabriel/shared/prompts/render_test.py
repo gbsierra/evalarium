@@ -11,21 +11,17 @@ from evalarium.experimental.gabriel.shared.prompts.render import (
 )
 
 
-def _block(path: Path, *, separator: str = "\n\n") -> PromptBlock.Config:
-    config = PromptBlock.Config()
-    config.path = path
-    config.separator_before = separator
-    return config
-
-
 def test_render_prompts_joins_one_prompt_in_block_order(tmp_path: Path) -> None:
     first = tmp_path / "first.md"
     second = tmp_path / "second.md"
     first.write_text("first")
     second.write_text("second")
+    second_block = PromptBlock.Config()
+    second_block.path = second
+    second_block.separator_before = "|\n\n"
     config = Prompt.Config()
-    config.blocks["first"] = _block(first)
-    config.blocks["second"] = _block(second, separator="|\n\n")
+    config.blocks["first"] = first
+    config.blocks["second"] = second_block
 
     assert render_prompts(config.make()) == ("first|\n\nsecond", (first, second))
 
@@ -36,9 +32,12 @@ def test_render_prompts_keeps_the_separator_between_prompts(tmp_path: Path) -> N
     first.write_text("first")
     second.write_text("second")
     campaign = Prompt.Config()
-    campaign.blocks["campaign"] = _block(first)
+    campaign.blocks["campaign"] = first
+    second_block = PromptBlock.Config()
+    second_block.path = second
+    second_block.separator_before = "||"
     evaluation = Prompt.Config()
-    evaluation.blocks["eval"] = _block(second, separator="||")
+    evaluation.blocks["eval"] = second_block
 
     rendered, sources = render_prompts(campaign.make(), evaluation.make())
 

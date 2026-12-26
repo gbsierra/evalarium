@@ -9,7 +9,7 @@ import pytest
 from evalarium.experimental.gabriel.benchmarks.core.execution.providers import (
     ManifestCaseProvider,
 )
-from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     BenchmarkCase,
     PanelDefinition,
 )
