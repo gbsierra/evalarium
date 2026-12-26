@@ -8,7 +8,7 @@ from pathlib import Path
 
 import re
 
-from treekle import PlainTree, from_plain, to_plain
+from treekle import PlainTree
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -38,8 +38,8 @@ class SubstrateReference:
 class ProvenanceEntry:
     """Canonical lineage record for benchmark source and generated material.
 
-    This is definition-time provenance. Runtime receipts use the separate
-    ``benchmarking.ProvenanceRecord`` type and may contain observed values.
+    This is definition-time provenance. Runtime receipts keep observed values
+    in their own provenance mapping.
     """
 
     id: str
@@ -284,37 +284,6 @@ class SuiteDefinition:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class BenchmarkSplit:
-    """One named data split and its protection/materialization state."""
-
-    name: str
-    status: str = "ready"
-    source: str | None = None
-    suite: str | None = None
-    protected: bool = False
-    target: int | None = None
-
-    def __post_init__(
-        self,
-    ) -> (
-        None
-    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
-        if not self.name.strip() or not self.status.strip():
-            raise ValueError("benchmark split name and status must not be empty")
-        if self.target is not None and self.target < 0:
-            raise ValueError("benchmark split target must not be negative")
-
-    def as_dict(self) -> dict[str, PlainTree]:
-        """Serialize this record to a JSON-safe dictionary.
-
-        Returns:
-          payload: The split's fields by name.
-
-        """
-        return from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class PanelDefinition:
     """A reusable measurement surface over one research substrate."""
 
@@ -323,8 +292,6 @@ class PanelDefinition:
     substrate: SubstrateReference | None = None
     cases: tuple[BenchmarkCase, ...] = ()
     case_manifests: tuple[str, ...] = ()
-    executor: str | None = None
-    evaluator: str | None = None
     acquisition: str | None = None
     metrics: tuple[MetricDefinition, ...] = ()
     suites: tuple[SuiteDefinition, ...] = ()
@@ -524,14 +491,13 @@ class ScorerReference:
 __all__ = [
     "BenchmarkCase",
     "BenchmarkCategory",
-    "ResolvedBenchmark",
-    "BenchmarkSplit",
     "CaseManifest",
     "CaseSource",
     "MetricDefinition",
     "PanelDefinition",
     "PanelRecipe",
     "ProvenanceEntry",
+    "ResolvedBenchmark",
     "ScorerReference",
     "SubstrateReference",
     "SuiteDefinition",

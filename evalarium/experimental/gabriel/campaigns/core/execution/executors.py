@@ -3,7 +3,7 @@
 These classes contain zero reimplemented native logic: they translate a
 prepared ``ExecutionPlan`` (built once by ``Evaluation``) directly into the
 existing native adapter calls (``campaigns.core.execution.adapters.{knowop,trackinizer}``
-and ``campaigns.core.execution.runtime.preflight``).
+and ``campaigns.core.execution.preflight``).
 """
 
 from __future__ import annotations
@@ -13,10 +13,12 @@ from typing import TYPE_CHECKING, cast
 
 from configgle import Fig, Makeable
 
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.run import (
+    run_knowop,
+)
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.session import (
     KnowOpHostConnection,
     KnowOpRunSpec,
-    run_knowop,
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.lifecycle import (
     TrackinizerLifecycleAdapter,
@@ -24,13 +26,13 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinize
 from evalarium.experimental.gabriel.campaigns.core.execution.inputs import (
     declared_input_paths,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
-    require_capabilities,
-)
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.preflight import (
+from evalarium.experimental.gabriel.campaigns.core.execution.preflight import (
     validate_knowop_topology,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
+from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
+    require_capabilities,
+)
+from evalarium.experimental.gabriel.evals.core.execution.results import (
     ExecutionResult,
 )
 
@@ -71,6 +73,9 @@ class KnowOpNativeExecutor:
         result_path: Path | None = None
         """Optional campaign result JSON path; None uses the run output directory."""
 
+        session_name: str = ""
+        """Optional KnowOp Chat tab name. Empty launches an unnamed session."""
+
         lifecycle_phases: tuple[str, ...] = ()
         """Target lifecycle phases requested around native execution."""
 
@@ -86,6 +91,7 @@ class KnowOpNativeExecutor:
         self.sagent_args = tuple(config.sagent_args)
         self.cwd = config.cwd
         self.result_path = config.result_path
+        self.session_name = config.session_name
         self.lifecycle_phases = config.lifecycle_phases
         self.lifecycle_factory = config.lifecycle_factory
 
@@ -102,7 +108,7 @@ class KnowOpNativeExecutor:
           lifecycle: The lifecycle adapter, or ``None`` when no target is set.
 
         """
-        target = eval_run.selected_target
+        target = eval_run.target
         if self.lifecycle_factory is not None:
             return cast(TrackinizerLifecycleAdapter, self.lifecycle_factory.make())
         if target is None:
@@ -153,8 +159,6 @@ class KnowOpNativeExecutor:
         session_environment = dict(resolved_plan.session_env)
         if target is not None:
             session_environment.update(target.execution_environment())
-            if target.graph:
-                session_environment.setdefault("TRACKINIZER_GRAPH", target.graph)
 
         placement = {
             "knowop_host": host,
@@ -210,7 +214,6 @@ class KnowOpNativeExecutor:
 
             target_values = target.execution_context() if target is not None else {}
             system_prompt = _compose_knowop_system_prompt(
-                eval_run,
                 resolved_plan,
                 knowop_executable=knowop_exec,
                 knowop_profile=profile,
@@ -245,10 +248,7 @@ class KnowOpNativeExecutor:
                     session_environment_mode=knowop.session_environment_mode,
                     system_prompt=system_prompt,
                     initial_prompt=self.initial_prompt,
-                    session_name=(
-                        f"{eval_run.primary_campaign.name if eval_run.primary_campaign is not None else eval_run.name}"
-                        f"-{eval_run.name}-{run_id[:8]}"
-                    ),
+                    session_name=self.session_name,
                     trax=(
                         Path(target.trax_command[0])
                         if target is not None and target.trax_command
@@ -328,7 +328,6 @@ def _declared_input_contract(campaign: Campaign | None) -> str:
 
 
 def _compose_knowop_system_prompt(
-    eval_run: Evaluation,
     plan: ExecutionPlan,
     *,
     knowop_executable: Path,
@@ -374,11 +373,6 @@ def _compose_knowop_system_prompt(
         else ""
     )
     input_contract = _declared_input_contract(plan.primary_campaign)
-    objective_instructions = (
-        f"Resolved evaluation objective (authoritative):\n{eval_run.objective}\n"
-        if eval_run.objective
-        else ""
-    )
     base_prompt = plan.rendered_prompt
     for key, value in plan.session_env.items():
         base_prompt = base_prompt.replace(f"{{{{{key}}}}}", value)
@@ -400,7 +394,6 @@ def _compose_knowop_system_prompt(
             f"- Campaign result JSON: {result_path or '<declare result_path>'}\n"
             f"{deadline_lines}"
             f"{target_instructions}"
-            f"{objective_instructions}"
             f"{session_env_section}"
             "When invoking native tools, use the authoritative values above; do "
             "not use saved defaults or another campaign.\n"

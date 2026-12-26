@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
+from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
     git_output,
     require_capabilities,
     validate_native_runtime,

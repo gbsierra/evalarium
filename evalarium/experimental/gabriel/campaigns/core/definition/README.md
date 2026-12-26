@@ -9,8 +9,8 @@ The basic flow is:
 
 ```text
 definition
-    → execution
-    → evidence
+    → evaluation launch
+    → campaign execution
 ```
 
 Configgle gives these definitions typed fields, defaults, overrides, and
@@ -47,7 +47,8 @@ Read [`campaign.py`](campaign.py) to see the main definition.
 Then read [`../../../shared/runtime/`](../../../shared/runtime/) to see how local execution is
 configured.
 
-Read [`../execution/`](../execution/) to see how the definition is run.
+Read [`../execution/`](../execution/) to see the KnowOp campaign backend.
 
-Read [`../evidence/`](../evidence/) to see the local control receipt. Scientific
-history is recorded by Sagent in Trackinizer.
+Read [`../../../evals/core/`](../../../evals/core/) to see evaluation launch
+and the local control receipt. Scientific history is recorded by Sagent in
+Trackinizer.

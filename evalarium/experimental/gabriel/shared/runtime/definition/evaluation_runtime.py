@@ -21,11 +21,8 @@ from evalarium.experimental.gabriel.shared.runtime.definition.native_checkout im
 from evalarium.experimental.gabriel.shared.runtime.definition.sagent_model import (
     SagentModel,
 )
-from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_graph import (
-    TrackinizerGraph,
-)
 from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_lifecycle import (
-    TrackinizerLifecycle,
+    Trackinizer,
 )
 from evalarium.lib.userdirs import base_dir_variables
 
@@ -48,12 +45,10 @@ class EvaluationRuntime:
             default_factory=ExecutionBudget.Config,
         )
         """Session duration, launcher wait, and Sagent spend cap."""
-        target: Makeable[TrackinizerGraph] | None = None
-        """Optional Trackinizer destination owned by this complete evaluation."""
-        trackinizer: Makeable[TrackinizerLifecycle] = field(
-            default_factory=TrackinizerLifecycle.Config,
+        trackinizer: Makeable[Trackinizer] = field(
+            default_factory=Trackinizer.Config,
         )
-        """Trackinizer lifecycle and local deployment settings."""
+        """Trackinizer graph, lifecycle, and local deployment settings."""
 
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -63,7 +58,6 @@ class EvaluationRuntime:
             name: cfg.make() for name, cfg in config.native_runtimes.items()
         }
         self.budget = config.budget.make()
-        self.target = config.target.make() if config.target is not None else None
         self.trackinizer = config.trackinizer.make()
         self.require_native_runtimes = False
         self.launcher_environment: dict[str, str] = {}

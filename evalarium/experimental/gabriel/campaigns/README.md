@@ -10,10 +10,11 @@ Reusable mechanics for bounded autonomous research campaigns.
 ```text
 campaigns/
   core/                    # Shared foundation (zero imports from concrete campaigns)
-    definition/            # Configgle campaign, prompt, and problem definitions
-    execution/runtime/     # Execution orchestration, CLI launch, and preflight
+    definition/            # Configgle campaign definitions
+    execution/inputs.py    # Declared campaign input paths
+    execution/executors.py # KnowOp executor for Sagent evaluations
+    execution/preflight.py # KnowOp topology checks
     execution/adapters/    # Thin bridges to KnowOp, Sagent, and Trackinizer
-    evidence/              # RunReceipt (Treekle), artifact references, inputs, hashes
 ```
 
 Concrete campaigns live beside `core/` in this experimental contribution tree. They
@@ -23,8 +24,8 @@ can later be promoted to a stable package after their interfaces have settled.
 
 - **Knobs you compose or A/B test** → Python `configgle.Fig` factories under `definition/`.
 - **Frozen facts and recorded outcomes** → JSON loaded safely with `treekle.from_plain(..., allow_imports=False)` (no `PyYAML`).
-- **Execution mechanics** → plain Python under `execution/runtime/` and `execution/adapters/`.
-- **Treatment comparisons** belong in `evals/`, not in this directory.
+- **Execution mechanics** → plain Python under `execution/` and `execution/adapters/`.
+- **A/B comparisons** belong in `evals/`, not in this directory.
 - **Runtime configuration** belongs in the shared `shared/runtime/` package, not in
   campaign definitions.
 

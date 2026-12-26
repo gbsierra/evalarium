@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from treekle import json_loads
+
 from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
     load_case_manifest,
     load_provenance_manifest,
-    manifest_exists,
 )
 
 
@@ -28,8 +29,8 @@ def validate_case_lineage(benchmark_path: Path, benchmark: ResolvedBenchmark) ->
       benchmark: The loaded benchmark.
 
     Raises:
-      ValueError: If a case manifest cites provenance with no ``provenance.yaml``
-        above it, or cites an id that manifest does not declare.
+      ValueError: If a case manifest cites provenance with no provenance
+        registry above it, or cites an id that registry does not declare.
 
     """
     checked: set[Path] = set()
@@ -53,7 +54,7 @@ def validate_case_lineage(benchmark_path: Path, benchmark: ResolvedBenchmark) ->
             registry_path = _nearest_provenance_manifest(manifest_path.parent)
             if registry_path is None:
                 raise ValueError(
-                    "case manifest declares provenance but no provenance.yaml is "
+                    "case manifest declares provenance but no provenance registry is "
                     f"available above {manifest_path}",
                 )
             known = {entry.id for entry in load_provenance_manifest(registry_path)}
@@ -67,7 +68,15 @@ def validate_case_lineage(benchmark_path: Path, benchmark: ResolvedBenchmark) ->
 
 def _nearest_provenance_manifest(start: Path) -> Path | None:
     for directory in (start, *start.parents):
-        candidate = directory / "provenance.yaml"
-        if manifest_exists(candidate):
-            return candidate
+        provenance = directory / "provenance.json"
+        if provenance.is_file():
+            return provenance
+        facts = directory / "facts.json"
+        if facts.is_file() and _facts_have_provenance(facts):
+            return facts
     return None
+
+
+def _facts_have_provenance(path: Path) -> bool:
+    data = json_loads(path.read_bytes())
+    return isinstance(data, dict) and bool(data.get("provenance"))

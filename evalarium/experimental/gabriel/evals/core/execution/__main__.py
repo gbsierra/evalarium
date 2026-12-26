@@ -3,13 +3,13 @@
 # fmt: off
 '''' 2>/dev/null #
 exec uv --quiet --project "$(dirname "$0")" run --frozen --no-sync python3 -P "$0" "$@"
-Executable entry point. Dispatches to summary's ``main``.
+Executable entry point. Dispatches to launch's ``main``.
 '''
 # fmt: on
 
 from __future__ import annotations
 
-from evalarium.experimental.gabriel.benchmarks.core.reporting.summary import main
+from evalarium.experimental.gabriel.evals.core.execution.launch import main
 
 
 if __name__ == "__main__":

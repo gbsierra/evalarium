@@ -23,7 +23,7 @@ from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_graph 
     TrackinizerGraph,
 )
 from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_lifecycle import (
-    TrackinizerLifecycle,
+    Trackinizer,
 )
 from evalarium.experimental.gabriel.shared.runtime.local import (
     LocalKnowOpTarget,
@@ -42,9 +42,9 @@ __all__ = [
     "LocalRuntimeTarget",
     "NativeCheckout",
     "SagentModel",
+    "Trackinizer",
     "TrackinizerDeployment",
     "TrackinizerGraph",
-    "TrackinizerLifecycle",
     "load_local_runtime",
     "normalize_duration",
 ]

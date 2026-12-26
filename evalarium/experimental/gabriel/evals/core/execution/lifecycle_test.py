@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.lifecycle import (
+from evalarium.experimental.gabriel.evals.core.execution.lifecycle import (
     run_target_phases,
 )
 

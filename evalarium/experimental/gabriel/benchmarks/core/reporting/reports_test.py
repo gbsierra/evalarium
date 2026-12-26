@@ -8,15 +8,15 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     CaseEvaluationResult,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    ResolvedBenchmark,
     PanelDefinition,
+    ResolvedBenchmark,
 )
 from evalarium.experimental.gabriel.benchmarks.core.reporting.reports import (
     BenchmarkReport,
     PanelReport,
     build_benchmark_report,
-    write_json,
 )
+from evalarium.experimental.gabriel.lib.files import write_json
 
 
 if TYPE_CHECKING:

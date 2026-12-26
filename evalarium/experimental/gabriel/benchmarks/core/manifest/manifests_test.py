@@ -14,9 +14,9 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.manifests import (
     validate_case_lineage,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    ResolvedBenchmark,
     CaseManifest,
     PanelDefinition,
+    ResolvedBenchmark,
 )
 
 
@@ -57,10 +57,7 @@ def _provenance(root: Path, *ids: str) -> None:
     _write(
         root / "facts.json",
         {
-            "provenance": {
-                "schema": "rekursiv.provenance.v1",
-                "entries": {entry: {"kind": "k", "name": "n"} for entry in ids},
-            },
+            "provenance": [{"id": entry, "kind": "k", "name": "n"} for entry in ids],
         },
     )
 
@@ -104,7 +101,7 @@ def test_case_provenance_needs_a_registry(tmp_path: Path) -> None:
     _cases(tmp_path / "cases.json", refs=["a"], source_refs=[])
     panel = PanelDefinition(name="p", objective="o", case_manifests=("cases.json",))
 
-    with pytest.raises(ValueError, match=r"no provenance\.yaml is available"):
+    with pytest.raises(ValueError, match="no provenance registry is available"):
         validate_case_lineage(tmp_path / "b.json", _benchmark(panel))
 
 

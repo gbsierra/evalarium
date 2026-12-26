@@ -3,17 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, MutableMapping
-from dataclasses import dataclass, field
+from dataclasses import field
 from typing import TYPE_CHECKING
 
 from configgle import Fig
 from treekle import PlainTree
 
-from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
-    BenchmarkCaseProvider,
-    PanelEvaluator,
-    PanelExecutor,
-)
 from evalarium.experimental.gabriel.benchmarks.core.execution.runner import (
     BenchmarkRun,
     run_benchmark,
@@ -21,11 +16,7 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.runner import (
 from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
     load_benchmark_from_config,
 )
-from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    PanelDefinition,
-    ResolvedBenchmark,
-)
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
+from evalarium.experimental.gabriel.evals.core.execution.results import (
     ExecutionResult,
 )
 
@@ -36,26 +27,19 @@ if TYPE_CHECKING:
     from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
         Benchmark,
     )
+    from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
+        BenchmarkCaseProvider,
+        PanelEvaluator,
+        PanelExecutor,
+    )
+    from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
+        PanelDefinition,
+        ResolvedBenchmark,
+    )
     from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
         Evaluation,
     )
     from evalarium.experimental.gabriel.evals.core.execution.plan import ExecutionPlan
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _Composed:
-    """A benchmark and the panel adapters its topic composition injects."""
-
-    definition: ResolvedBenchmark
-    executors: dict[str, PanelExecutor] = field(
-        default_factory=dict[str, PanelExecutor],
-    )
-    evaluators: dict[str, PanelEvaluator] = field(
-        default_factory=dict[str, PanelEvaluator],
-    )
-    case_providers: dict[str, BenchmarkCaseProvider] = field(
-        default_factory=dict[str, BenchmarkCaseProvider],
-    )
 
 
 class BenchmarkRunExecutor:
@@ -72,11 +56,6 @@ class BenchmarkRunExecutor:
         dry_run: bool = False
         """Build no benchmark workload when true; useful for config-only pilots."""
 
-        candidate: MutableMapping[str, PlainTree] = field(
-            default_factory=dict[str, PlainTree],
-        )
-        """Opaque candidate context passed to benchmark panel executors."""
-
         runtime: MutableMapping[str, PlainTree] = field(
             default_factory=dict[str, PlainTree],
         )
@@ -85,7 +64,6 @@ class BenchmarkRunExecutor:
     def __init__(self, config: Config) -> None:
         self.config = config
         self.dry_run = config.dry_run
-        self.candidate = dict(config.candidate)
         self.runtime = dict(config.runtime)
 
     def execute(
@@ -124,7 +102,7 @@ class BenchmarkRunExecutor:
         resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
         try:
             runs = [
-                self._run(eval_run, benchmark, resolved_plan, candidate or {})
+                self._run(benchmark, resolved_plan, candidate or {})
                 for benchmark in self._benchmarks(eval_run)
             ]
         except Exception as error:  # noqa: BLE001 -- Any adapter failure becomes a failed result.
@@ -162,28 +140,23 @@ class BenchmarkRunExecutor:
 
     def _run(
         self,
-        eval_run: Evaluation,
         component: Benchmark,
         plan: ExecutionPlan,
         candidate: Mapping[str, PlainTree],
     ) -> tuple[BenchmarkRun, Path]:
         """Run one benchmark and write its report."""
-        composed = self._compose(component)
+        definition, executors, evaluators, case_providers = _topic(component)
         run = run_benchmark(
-            composed.definition,
-            executors=composed.executors,
-            evaluators=composed.evaluators,
-            candidate={
-                **eval_run.candidate,
-                **self.candidate,
-                **candidate,
-            },
+            definition,
+            executors=executors,
+            evaluators=evaluators,
+            candidate=dict(candidate),
             runtime=dict(self.runtime),
-            panels=self._selected_panels(component, composed.definition),
-            case_providers=composed.case_providers,
+            panels=self._selected_panels(component, definition),
+            case_providers=case_providers,
         )
         return run, run.report.write(
-            plan.output_dir / f"benchmark_{composed.definition.name}.json",
+            plan.output_dir / f"benchmark_{definition.name}.json",
         )
 
     def _benchmarks(self, eval_run: Evaluation) -> tuple[Benchmark, ...]:
@@ -193,12 +166,6 @@ class BenchmarkRunExecutor:
                 "BenchmarkRunExecutor requires an evaluation benchmark",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
             )
         return tuple(eval_run.benchmarks.values())
-
-    def _compose(self, benchmark: Benchmark) -> _Composed:
-        """Resolve one Configgle benchmark into factual panels and adapters."""
-        if benchmark.facts is None:
-            raise ValueError("evaluation benchmark must declare a factual manifest")
-        return _topic(benchmark)
 
     def _selected_panels(
         self,
@@ -235,17 +202,26 @@ def _within(
     )
 
 
-def _topic(topic: Benchmark) -> _Composed:
+def _topic(
+    topic: Benchmark,
+) -> tuple[
+    ResolvedBenchmark,
+    dict[str, PanelExecutor],
+    dict[str, PanelEvaluator],
+    dict[str, BenchmarkCaseProvider],
+]:
     """Load a benchmark with the panel adapters it injects."""
-    composed = _Composed(definition=load_benchmark_from_config(topic))
+    executors: dict[str, PanelExecutor] = {}
+    evaluators: dict[str, PanelEvaluator] = {}
+    case_providers: dict[str, BenchmarkCaseProvider] = {}
     for identity, panel in topic.panels.items():
         if panel.executor is not None:
-            composed.executors[identity] = panel.executor
+            executors[identity] = panel.executor
         if panel.evaluator is not None:
-            composed.evaluators[identity] = panel.evaluator
+            evaluators[identity] = panel.evaluator
         if panel.case_provider is not None:
-            composed.case_providers[identity] = panel.case_provider
-    return composed
+            case_providers[identity] = panel.case_provider
+    return load_benchmark_from_config(topic), executors, evaluators, case_providers
 
 
 __all__ = ["BenchmarkRunExecutor"]

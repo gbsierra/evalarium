@@ -83,7 +83,6 @@ from evalarium.experimental.gabriel.evals.core import Evaluation
 def protocol():
     config = Evaluation.Config()
     config.name = "e"
-    config.objective = "o"
     config.benchmarks["c"] = Benchmark.Config()
     return config
 
@@ -92,7 +91,6 @@ _hidden = protocol
 """
 
 _BENCHMARK = {
-    "schema": "rekursiv.benchmark.v1",
     "name": "b",
     "objective": "o",
     "panels": [{"name": "p", "objective": "o"}],
@@ -199,19 +197,21 @@ def test_factories_are_built_and_reported(package: tuple[str, Path]) -> None:
 
 def test_benchmark_manifests_are_loaded(package: tuple[str, Path]) -> None:
     name, root = package
-    _write(root / "benchmarks/ok/facts.json", json.dumps({"benchmark": _BENCHMARK}))
-    _write(root / "benchmarks/bad/facts.json", json.dumps({"benchmark": {"x": 1}}))
+    _write(root / "benchmarks/ok/facts.json", json.dumps(_BENCHMARK))
+    _write(
+        root / "benchmarks/bad/facts.json", json.dumps({"name": "b", "objective": "o"})
+    )
     _write(root / "benchmarks/broken/facts.json", "{not json")
     _write(root / "benchmarks/list/facts.json", json.dumps(["benchmark"]))
     _write(root / "benchmarks/other/facts.json", json.dumps({"files": {}}))
     _write(root / "benchmarks/_archive/old/facts.json", "{}")
     _write(
         root / "experimental/gabriel/benchmarks/_archive/facts.json",
-        json.dumps({"benchmark": _BENCHMARK}),
+        json.dumps(_BENCHMARK),
     )
     _write(
         root / "experimental/gabriel/benchmarks/e/facts.json",
-        json.dumps({"benchmark": {**_BENCHMARK, "name": "e"}}),
+        json.dumps({**_BENCHMARK, "name": "e"}),
     )
 
     results = validate_repository(name)
@@ -228,7 +228,13 @@ def test_benchmark_manifests_are_loaded(package: tuple[str, Path]) -> None:
     ] == [
         ("benchmark", "bad", "benchmarks/bad/facts.json", "invalid", False),
         ("benchmark", "b", "benchmarks/ok/facts.json", "active", True),
-        ("benchmark", "e", "experimental/gabriel/benchmarks/e/facts.json", "active", True),
+        (
+            "benchmark",
+            "e",
+            "experimental/gabriel/benchmarks/e/facts.json",
+            "active",
+            True,
+        ),
     ]
     assert results[0].error
 
@@ -239,7 +245,7 @@ def test_a_benchmark_has_its_case_lineage_checked(
 ) -> None:
     name, root = package
     manifest = root / "benchmarks/ok/facts.json"
-    _write(manifest, json.dumps({"benchmark": _BENCHMARK}))
+    _write(manifest, json.dumps(_BENCHMARK))
     checked: list[Path] = []
 
     def validate_case_lineage(path: Path, benchmark: object) -> None:
@@ -281,7 +287,7 @@ def test_the_cli_reports_and_fails_on_an_invalid_factory(
             f"campaigns/instances/{leaf}/campaign.py",
             "raise ImportError('nope')",
         )
-    _write(root / "benchmarks/ok/facts.json", json.dumps({"benchmark": _BENCHMARK}))
+    _write(root / "benchmarks/ok/facts.json", json.dumps(_BENCHMARK))
 
     assert main(["--package", name]) == 1
 
@@ -298,7 +304,7 @@ def test_the_cli_writes_json_and_can_include_benchmarks(
 ) -> None:
     name, root = package
     manifest = root / "benchmarks/ok/facts.json"
-    _write(manifest, json.dumps({"benchmark": _BENCHMARK}))
+    _write(manifest, json.dumps(_BENCHMARK))
 
     assert main(["--package", name, "--json", "--include-benchmarks"]) == 0
 

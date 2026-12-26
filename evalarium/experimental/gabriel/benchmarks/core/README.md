@@ -2,7 +2,7 @@
 
 `benchmarks.core` contains the domain-neutral building blocks shared by every
 benchmark family. It owns Configgle benchmark definitions, panel and case manifests,
-provenance, data paths, execution contracts, normalized results,
+provenance, execution contracts, normalized results,
 reports, and benchmark validation.
 
 It must not import campaign runtimes or a concrete benchmark family. Campaigns
@@ -65,9 +65,7 @@ Repo
     └── Category
         └── Panel
             ├── substrate references
-            ├── case and split manifests
-            ├── panel recipe
-            ├── runner/evaluator references
+            ├── case manifests
             └── provenance references
 ```
 
@@ -106,41 +104,10 @@ does not require every benchmark to define suites.
 shared runner and evaluator code remains in the owning category or native
 repository.
 
-Active benchmark definitions should use `provenance_manifest` and panel/case
-provenance references. Large source assets remain external to the repository;
-the definition records their URI, revision, digest, acquisition status, and
-transformation history.
-
-## Reusable building blocks
-
-In addition to definitions, provenance, data paths, and validation,
-`benchmarks.core` provides domain-neutral modules shared across benchmark
-families:
-
-- `manifest/splits.py` — deterministic hash-based unit selection
-  (`selection_key`, `sort_units_deterministically`, `allocate_suites`) and
-  protected-suite guards (`ensure_suite_allowed`).
-- `execution/stateful.py` — stateful lifecycle contract
-  (`StatefulMemoryBackend`: `reset`, `ingest`, `maintenance`, `checkpoint`,
-  `query`) and evaluator-only gold separation (`TreatmentInput`,
-  `EvaluatorGold`, `IsolatedCasePair`, `assert_no_forbidden_keys`).
-- `reporting/summary.py` — read-only markdown/JSON operator summary generator
-  (`summarize_benchmark`, `python -m evalarium.experimental.gabriel.benchmarks.core.reporting <facts.json>`).
-
-### In-progress capabilities
-
-The following tested capabilities are intentionally kept outside the stable
-core API until a real production benchmark uses them end to end:
-
-- `execution/_in_progress/predictions.py` — immutable raw prediction
-  persistence and versioned re-scoring.
-- `execution/_in_progress/resources.py` — standardized resource-phase
-  accounting.
-- `reporting/_in_progress/stats.py` — cluster bootstrap confidence intervals
-  and paired cluster differences.
-
-They are not deleted: the directory makes their status visible and keeps them
-available for a future benchmark that proves the need for them.
+Active benchmark definitions should record provenance on the facts document
+and panel or case provenance references. Large source assets remain external
+to the repository; the definition records their URI, revision, digest,
+acquisition status, and transformation history.
 
 ## Standard benchmark README / operator-guide sections
 

@@ -15,17 +15,22 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_known_keys_bind_fields_and_others_keep_their_case(tmp_path: Path) -> None:
+def test_grouped_runtime_manifest_loads_nested_targets(tmp_path: Path) -> None:
     path = tmp_path / "runtime.local.json"
     path.write_text(
         json.dumps(
             {
-                "Scratch_Dir": "/s",
-                "priml_repo": "/p",
-                "knowop_host": None,
-                "Custom": 3,
-                "values": "v",
-                "skip": None,
+                "scratch_dir": "/s",
+                "knowop": {
+                    "host": "gpu-host",
+                    "python": "/knowop/python",
+                    "profile": "127.0.0.1-8790",
+                },
+                "priml": {"repository": "/priml", "revision": "abc123"},
+                "trackinizer": {
+                    "baseline": {"repository": "/trackinizer-baseline"},
+                },
+                "values": {"Custom": "3"},
             },
         ),
     )
@@ -33,31 +38,13 @@ def test_known_keys_bind_fields_and_others_keep_their_case(tmp_path: Path) -> No
     data = load_local_runtime(path)
 
     assert data.scratch_dir == "/s"
-    assert data.priml.repository == "/p"
-    assert data.values == {"Custom": "3", "values": "v"}
-
-
-def test_grouped_runtime_manifest_loads_nested_targets(tmp_path: Path) -> None:
-    path = tmp_path / "runtime.local.json"
-    path.write_text(
-        json.dumps(
-            {
-                "knowop": {"host": "gpu-host", "python": "/knowop/python"},
-                "priml": {"repository": "/priml", "revision": "abc123"},
-                "trackinizer": {
-                    "baseline": {"repository": "/trackinizer-baseline"},
-                },
-            },
-        ),
-    )
-
-    data = load_local_runtime(path)
-
     assert data.knowop.host == "gpu-host"
     assert data.knowop.python == "/knowop/python"
+    assert data.knowop.profile == "127.0.0.1-8790"
     assert data.priml.repository == "/priml"
     assert data.priml.revision == "abc123"
     assert data.trackinizer["baseline"].repository == "/trackinizer-baseline"
+    assert data.values == {"Custom": "3"}
 
 
 def test_the_root_must_be_a_mapping(tmp_path: Path) -> None:
@@ -72,4 +59,3 @@ if __name__ == "__main__":
     from evalarium.lib.testing.runner import test_main
 
     test_main(__file__)
-

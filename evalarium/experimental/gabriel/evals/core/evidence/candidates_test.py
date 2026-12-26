@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
-    ExecutionResult,
-)
 from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
     CandidateManifest,
+)
+from evalarium.experimental.gabriel.evals.core.execution.results import (
+    ExecutionResult,
 )
 
 

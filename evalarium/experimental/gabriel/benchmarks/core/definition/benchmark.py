@@ -34,7 +34,7 @@ class Benchmark:
 
     class Config(Fig["Benchmark"]):
         facts: Path | None = None
-        """Factual benchmark manifest, real or a ``facts.json`` section."""
+        """Factual benchmark manifest."""
 
         panels: MutableMapping[str, Makeable["Panel"]] = field(
             default_factory=dict[str, Makeable["Panel"]],

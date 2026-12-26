@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import json
+from treekle import json_loads
 
 
 if TYPE_CHECKING:
@@ -26,7 +26,7 @@ def declared_input_paths(manifest: Path | None) -> tuple[Path, ...]:
         return ()
     paths = [manifest]
     try:
-        document = json.loads(manifest.read_text(encoding="utf-8"))
+        document = json_loads(manifest.read_bytes())
     except (OSError, ValueError):
         return (manifest,)
     inputs = document.get("inputs", []) if isinstance(document, dict) else []

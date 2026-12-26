@@ -13,9 +13,6 @@ from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import 
     Panel,
 )
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
-    ExecutionResult,
-)
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
 )
@@ -24,23 +21,52 @@ from evalarium.experimental.gabriel.evals.core.execution.benchmark_test import (
     FakePanelEvaluator,
     FakePanelExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
-    Evaluation,
-    EvaluationRunner,
-    NoOpExecutor,
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.results import (
+    ExecutionResult,
 )
+from evalarium.experimental.gabriel.evals.core.execution.runner import EvaluationRunner
 from evalarium.experimental.gabriel.lib.files import sha256
-from evalarium.experimental.gabriel.shared.prompts import Prompt, PromptBlock
+from evalarium.experimental.gabriel.shared.prompts import Prompt
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
+class NoOpExecutor:
+    """Test executor that returns a configured result without native work."""
+
+    class Config(Fig["NoOpExecutor"]):
+        status: str = "complete"
+        """Status written to the emitted ExecutionResult."""
+
+        note: str = "No native work submitted."
+        """Diagnostic message recorded on the result."""
+
+    def __init__(self, config: Config) -> None:
+        self.status = config.status
+        self.note = config.note
+
+    def execute(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: object | None = None,
+    ) -> ExecutionResult:
+        """Return a configured result without invoking native tools."""
+        del plan
+        return ExecutionResult(
+            status=self.status,
+            diagnostics={"note": self.note, "evaluation": eval_run.name},
+            run_id=run_id,
+        )
+
+
 def _config(name: str) -> Evaluation.Config:
     config = Evaluation.Config()
     config.name = name
-    config.objective = "test objective"
     config.campaigns["campaign"] = Campaign.Config(
         name="campaign",
     )
@@ -180,7 +206,7 @@ def test_runner_records_a_failed_evaluation(tmp_path: Path) -> None:
 
 
 def test_evaluation_requires_a_research_subject() -> None:
-    config = Evaluation.Config(name="one", objective="objective")
+    config = Evaluation.Config(name="one")
     with pytest.raises(ValueError, match="at least one campaign or benchmark"):
         Evaluation(config)
 
@@ -193,7 +219,6 @@ def test_validation_does_not_execute() -> None:
 def test_benchmark_evaluation_runs_without_a_campaign_executor(tmp_path: Path) -> None:
     config = Evaluation.Config()
     config.name = "bench"
-    config.objective = "measure"
     config.benchmarks["example"] = Benchmark.Config()
     executor = BenchmarkRunExecutor.Config()
     executor.dry_run = True
@@ -207,53 +232,44 @@ def _write(path: Path, value: object) -> Path:
     return path
 
 
-def _measured_benchmark(tmp_path: Path) -> Benchmark.Config:
-    panel_path = _write(
-        tmp_path / "panel.json",
-        {
-            "schema": "rekursiv.benchmark_panel.v1",
-            "name": "panel",
-            "objective": "measure",
-            "category": "example",
-            "cases": [{"case_id": "example-1"}],
-        },
-    )
-    other_path = _write(
-        tmp_path / "other.json",
-        {
-            "schema": "rekursiv.benchmark_panel.v1",
-            "name": "other",
-            "objective": "measure",
-            "category": "example",
-            "cases": [{"case_id": "example-2"}],
-        },
-    )
-    category_path = _write(
-        tmp_path / "category.json",
-        {
-            "schema": "rekursiv.benchmark_category.v1",
-            "name": "example",
-            "objective": "measure",
-            "panels": [panel_path.name, other_path.name],
-        },
-    )
+def _measured_benchmark(tmp_path: Path, *, fail: bool = False) -> Benchmark.Config:
     facts_path = _write(
         tmp_path / "benchmark.json",
         {
-            "schema": "rekursiv.benchmark.v1",
             "name": "example",
             "objective": "measure",
             "repo": "test",
             "topic": "example",
-            "categories": [{"manifest": category_path.name}],
+            "categories": [
+                {
+                    "name": "example",
+                    "objective": "measure",
+                    "panels": [
+                        {
+                            "name": "panel",
+                            "objective": "measure",
+                            "cases": [{"case_id": "example-1"}],
+                        },
+                        {
+                            "name": "other",
+                            "objective": "measure",
+                            "cases": [{"case_id": "example-2"}],
+                        },
+                    ],
+                },
+            ],
         },
     )
+    executor = FakePanelExecutor.Config()
+    executor.fail = fail
     panel = Panel.Config()
-    panel.executor = FakePanelExecutor.Config()
+    panel.executor = executor
     panel.evaluator = FakePanelEvaluator.Config()
     panel.case_provider = FakeCaseProvider.Config()
+    other_executor = FakePanelExecutor.Config()
+    other_executor.fail = fail
     other = Panel.Config()
-    other.executor = FakePanelExecutor.Config()
+    other.executor = other_executor
     other.evaluator = FakePanelEvaluator.Config()
     benchmark = Benchmark.Config()
     benchmark.facts = facts_path
@@ -267,7 +283,6 @@ def test_evaluation_launches_sagent_without_a_campaign_then_scores_benchmarks(
 ) -> None:
     config = Evaluation.Config()
     config.name = "task"
-    config.objective = "answer"
     config.benchmarks["example"] = _measured_benchmark(tmp_path)
     config.executor = NoOpExecutor.Config()
     receipt = Evaluation(config, output_dir=tmp_path).run(run_id="task-run")
@@ -278,7 +293,6 @@ def test_evaluation_launches_sagent_without_a_campaign_then_scores_benchmarks(
 def test_evaluation_runs_declared_campaigns_then_benchmarks(tmp_path: Path) -> None:
     config = Evaluation.Config()
     config.name = "combo"
-    config.objective = "compose"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
     config.benchmarks["example"] = _measured_benchmark(tmp_path)
     config.executor = NoOpExecutor.Config()
@@ -291,7 +305,6 @@ def test_evaluation_panel_selection_applies_with_a_campaign_executor(
 ) -> None:
     config = Evaluation.Config()
     config.name = "combo-live"
-    config.objective = "compose"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
     benchmark = _measured_benchmark(tmp_path)
     benchmark.selected_panels = ("other",)
@@ -313,7 +326,6 @@ def test_merged_campaign_and_benchmark_keep_a_failed_benchmark(
 ) -> None:
     config = Evaluation.Config()
     config.name = "combo-fail"
-    config.objective = "compose"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
     benchmark = _measured_benchmark(tmp_path)
     benchmark.selected_panels = ("missing",)
@@ -328,11 +340,9 @@ def test_merged_campaign_and_benchmark_keep_an_incomplete_benchmark(
 ) -> None:
     config = Evaluation.Config()
     config.name = "combo-incomplete"
-    config.objective = "compose"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
-    config.benchmarks["example"] = _measured_benchmark(tmp_path)
+    config.benchmarks["example"] = _measured_benchmark(tmp_path, fail=True)
     config.executor = NoOpExecutor.Config()
-    config.candidate["fail"] = True
     receipt = Evaluation(config, output_dir=tmp_path).run(run_id="combo-incomplete")
     assert receipt.status == "incomplete"
 
@@ -343,9 +353,7 @@ def test_evaluation_run_records_prompt_and_input_digests(tmp_path: Path) -> None
     prompt_path.write_text("rendered prompt", encoding="utf-8")
     input_path.write_text("{}", encoding="utf-8")
     prompt = Prompt.Config()
-    block = PromptBlock.Config()
-    block.path = prompt_path
-    prompt.blocks["main"] = block
+    prompt.blocks["main"] = prompt_path
     config = _config("hashed")
     config.prompt = prompt
     config.inputs = (input_path,)

@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import field
 
 from configgle import Fig
 from treekle import PlainTree
 
-from evalarium.experimental.gabriel.evals.core.execution.plan import (
-    PreflightCheck,
-    SessionEnvBuilder,
-)
+from evalarium.experimental.gabriel.evals.core.execution.plan import ExecutionPlan
 
 
 class IntegrationBinding:
@@ -32,10 +29,10 @@ class IntegrationBinding:
         secret_names: tuple[str, ...] = ()
         """Names of environment secrets required by this integration."""
 
-        session_env_builder: SessionEnvBuilder | None = None
+        session_env_builder: Callable[[ExecutionPlan], Mapping[str, str]] | None = None
         """Optional callable returning session environment variables."""
 
-        preflight_check: PreflightCheck | None = None
+        preflight_check: Callable[[ExecutionPlan], None] | None = None
         """Optional callable validating integration invariants before execution."""
 
     def __init__(self, config: Config) -> None:

@@ -7,7 +7,7 @@ import tempfile
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.preflight import (
+from evalarium.experimental.gabriel.campaigns.core.execution.preflight import (
     DeploymentPreflightError,
     validate_knowop_topology,
 )

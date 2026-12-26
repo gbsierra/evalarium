@@ -1,4 +1,4 @@
-"""Trackinizer lifecycle settings declared by an evaluation."""
+"""Trackinizer graph, lifecycle, and local deployment declared by an evaluation."""
 
 from __future__ import annotations
 
@@ -10,12 +10,17 @@ from configgle import Fig, Makeable
 from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_deployment import (
     TrackinizerDeployment,
 )
+from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_graph import (
+    TrackinizerGraph,
+)
 
 
-class TrackinizerLifecycle:
-    """Restore, export, readiness, and local deployment for one evaluation."""
+class Trackinizer:
+    """Graph destination, restore, export, readiness, and local deployment."""
 
-    class Config(Fig["TrackinizerLifecycle"]):
+    class Config(Fig["Trackinizer"]):
+        graph: Makeable[TrackinizerGraph] | None = None
+        """Optional Trackinizer graph destination owned by this evaluation."""
         trax_environment_unset: tuple[str, ...] = ()
         """Environment variable names cleared before running trax."""
         readiness_kind: str = ""
@@ -45,6 +50,7 @@ class TrackinizerLifecycle:
                 "Trackinizer readiness_kind must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         self.config = config
+        self.graph = config.graph.make() if config.graph is not None else None
         self.trax_environment_unset = config.trax_environment_unset
         self.readiness_kind = config.readiness_kind
         self.readiness_min_rows = config.readiness_min_rows
@@ -53,4 +59,4 @@ class TrackinizerLifecycle:
         self.deployment = config.deployment.make()
 
 
-__all__ = ["TrackinizerLifecycle"]
+__all__ = ["Trackinizer"]

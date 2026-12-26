@@ -22,12 +22,12 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinize
     restore_trackinizer_export,
     validate_trackinizer_target,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
+from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
     git_output,
 )
 from evalarium.experimental.gabriel.shared.runtime import (
+    Trackinizer,
     TrackinizerGraph,
-    TrackinizerLifecycle,
 )
 
 
@@ -567,7 +567,7 @@ def _adapter(
     final_export: bool = False,
 ) -> TrackinizerLifecycleAdapter:
     flags = getattr(target, "_adapter_fields", {})
-    config = TrackinizerLifecycle.Config()
+    config = Trackinizer.Config()
     config.initial_export = initial_export
     config.final_export = final_export
     if "trax_environment_unset" in flags:

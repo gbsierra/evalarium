@@ -12,9 +12,9 @@ from evalarium.experimental.gabriel.shared.runtime import (
     KnowOpSession,
     NativeCheckout,
     SagentModel,
+    Trackinizer,
     TrackinizerDeployment,
     TrackinizerGraph,
-    TrackinizerLifecycle,
     normalize_duration,
 )
 from evalarium.lib.userdirs import relocated_base_dir_variables
@@ -268,6 +268,7 @@ def test_a_full_target_describes_its_client(tmp_path: Path) -> None:
         **relocated_base_dir_variables(tmp_path / "home", bases=("config",)),
         "TRACKINIZER_URL": "http://h:1",
         "TRACKINIZER_PROFILE": "p",
+        "TRACKINIZER_GRAPH": "g",
         "TRACKINIZER_TOKEN_FILE": str(tmp_path / "keys" / "k"),
     }
 
@@ -393,15 +394,15 @@ def test_a_binding_makes_its_parts() -> None:
     assert isinstance(binding.knowop, KnowOpSession)
     assert isinstance(binding.sagent, SagentModel)
     assert isinstance(binding.budget, ExecutionBudget)
-    assert isinstance(binding.trackinizer, TrackinizerLifecycle)
+    assert isinstance(binding.trackinizer, Trackinizer)
     assert isinstance(binding.trackinizer.deployment, TrackinizerDeployment)
-    assert binding.target is None
+    assert binding.trackinizer.graph is None
     assert binding.native_runtimes["priml"].owner == "priml"
     assert binding.require_native_runtimes
 
 
 def test_trackinizer_lifecycle_keeps_declared_settings(tmp_path: Path) -> None:
-    config = TrackinizerLifecycle.Config()
+    config = Trackinizer.Config()
     config.trax_environment_unset = ("PYTHONPATH",)
     config.readiness_kind = "Belief"
     config.readiness_min_rows = 1
@@ -436,7 +437,7 @@ def test_trackinizer_lifecycle_is_checked(
     change: dict[str, object],
     message: str,
 ) -> None:
-    config = TrackinizerLifecycle.Config()
+    config = Trackinizer.Config()
     for name, value in change.items():
         setattr(config, name, value)
 

@@ -6,13 +6,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from treekle import PlainTree, from_plain, to_plain
+from treekle import PlainTree, from_plain
 
-from evalarium.experimental.gabriel.lib.records import PlainRecord
+from evalarium.experimental.gabriel.lib.records import PlainRecord, plain_dict
 
 
 if TYPE_CHECKING:
-    from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
+    from evalarium.experimental.gabriel.evals.core.execution.results import (
         ExecutionResult,
     )
 
@@ -77,7 +77,7 @@ class CandidateManifest:
           payload: Its schema, then its non-default fields by name.
 
         """
-        payload = from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
+        payload = plain_dict(self)
         return {"schema": "rekursiv.candidate_manifest.v1", **payload}
 
     @classmethod

@@ -15,7 +15,7 @@ import warnings
 from treekle import PlainTree, ReadError, from_plain, json_loads
 
 from evalarium.experimental.gabriel.lib.files import write_json
-from evalarium.experimental.gabriel.lib.records import PlainRecord
+from evalarium.experimental.gabriel.lib.records import PlainRecord, plain_dict
 
 
 if TYPE_CHECKING:
@@ -51,23 +51,11 @@ class RunReceipt:
         """Serialize this receipt to a JSON-safe dictionary.
 
         Returns:
-          payload: Its schema, then every field by name, empty ones included.
+          payload: Its schema, then its non-default fields by name.
 
         """
-        return {
-            "schema": "rekursiv.run_receipt.v1",
-            "campaign_id": self.campaign_id,
-            "run_id": self.run_id,
-            "status": self.status,
-            "native_revisions": dict(self.native_revisions),
-            "input_digests": dict(self.input_digests),
-            "native_ids": dict(self.native_ids),
-            "artifacts": dict(self.artifacts),
-            "metrics": dict(self.metrics),
-            "failure_reason": self.failure_reason,
-            "eval_id": self.eval_id,
-            "provenance": dict(self.provenance),
-        }
+        payload = plain_dict(self)
+        return {"schema": "rekursiv.run_receipt.v1", **payload}
 
     @classmethod
     def from_dict(cls, data: Mapping[str, PlainTree]) -> RunReceipt:

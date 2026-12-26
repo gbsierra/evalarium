@@ -23,7 +23,7 @@ from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_graph 
     TrackinizerGraph,
 )
 from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_lifecycle import (
-    TrackinizerLifecycle,
+    Trackinizer,
 )
 
 
@@ -33,8 +33,8 @@ __all__ = [
     "KnowOpSession",
     "NativeCheckout",
     "SagentModel",
+    "Trackinizer",
     "TrackinizerDeployment",
     "TrackinizerGraph",
-    "TrackinizerLifecycle",
     "normalize_duration",
 ]

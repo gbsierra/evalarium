@@ -5,7 +5,7 @@ overrides with ``configgle.apply_overrides``, runs it, and writes a
 ``rekursiv.run_receipt.v1`` local control receipt.
 
 Examples:
-  python -m evalarium.experimental.gabriel.campaigns.core.execution.runtime \
+  python -m evalarium.experimental.gabriel.evals.core.execution \
       evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments.systemone \
       --override runtime.budget.max_cost_usd=2.0 --output-dir /opt/scratch/runs/pilot-out
 
@@ -17,11 +17,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 import argparse
+import importlib
+import inspect
 
 from configgle import apply_overrides
 from configgle.launch import resolve_config
 
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.executors import (
+from evalarium.experimental.gabriel.campaigns.core.execution.executors import (
     KnowOpNativeExecutor,
 )
 from evalarium.experimental.gabriel.evals.core import Evaluation
@@ -31,8 +33,10 @@ from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
     ExecutionBudget,
+    KnowOpSession,
     LocalRuntimeData,
     NativeCheckout,
+    Trackinizer,
     TrackinizerGraph,
     load_local_runtime,
 )
@@ -41,7 +45,7 @@ from evalarium.experimental.gabriel.shared.runtime import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import (
+    from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
         RunReceipt,
     )
 
@@ -104,7 +108,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         output_dir=flags.output_dir,
     )
     if flags.diff_with is not None:
-        text = config.udiff(_evaluation(flags.diff_with), mode="fields")
+        other = _evaluation(flags.diff_with)
+        stamp_run_identity(other, flags.diff_with)
+        text = config.udiff(other, mode="fields")
     elif flags.print_only:
         text = config.pformat()
     else:
@@ -184,6 +190,60 @@ def _evaluation(factory_path: str) -> Evaluation.Config:
     return config
 
 
+def derive_evaluation_name(factory_path: str) -> str:
+    """Return the receipt id for a factory path.
+
+    Args:
+      factory_path: Dotted path to a zero-argument evaluation factory.
+
+    Returns:
+      name: ``<catalog>.<factory>``, such as ``wesearch_example.oscillator``.
+
+    """
+    module_name, function_name = factory_path.rsplit(".", 1)
+    parts = module_name.split(".")
+    family = (
+        parts[parts.index("experiments") - 1] if "experiments" in parts else parts[-1]
+    )
+    return f"{family}.{function_name}"
+
+
+def stamp_run_identity(config: Evaluation.Config, factory_path: str) -> None:
+    """Fill a blank evaluation name and docstring from the factory.
+
+    An explicit ``name`` or ``doc`` wins. Overrides applied before this call
+    therefore keep their values.
+
+    Args:
+      config: Evaluation config returned by the factory.
+      factory_path: Dotted path used to resolve that factory.
+
+    """
+    module_name, function_name = factory_path.rsplit(".", 1)
+    if not config.name.strip():
+        config.name = derive_evaluation_name(factory_path)
+    if not config.doc.strip():
+        function = getattr(importlib.import_module(module_name), function_name)
+        docstring = inspect.getdoc(function) or ""
+        if docstring:
+            config.doc = docstring
+
+
+def evaluation_from_factory(factory_path: str) -> Evaluation.Config:
+    """Resolve a factory and stamp its run identity.
+
+    Args:
+      factory_path: Dotted path to a zero-argument evaluation factory.
+
+    Returns:
+      config: The factory config with ``name`` and ``doc`` filled when blank.
+
+    """
+    config = _evaluation(factory_path)
+    stamp_run_identity(config, factory_path)
+    return config
+
+
 def _configure(
     factory_path: str,
     *,
@@ -194,6 +254,7 @@ def _configure(
     """Resolve a factory and apply overrides, local runtime paths, and output."""
     config = _evaluation(factory_path)
     apply_overrides(config, list(overrides))
+    stamp_run_identity(config, factory_path)
     if local_runtime is not None:
         _apply_local_runtime(config, load_local_runtime(local_runtime))
     resolved_output_dir = (
@@ -215,6 +276,14 @@ def _apply_local_runtime(
     if not isinstance(runtime, EvaluationRuntime.Config):
         return
 
+    knowop = runtime.knowop
+    if (
+        local.knowop.profile
+        and isinstance(knowop, KnowOpSession.Config)
+        and not knowop.profile
+    ):
+        knowop.profile = local.knowop.profile
+
     for owner, target in (
         ("knowop", local.knowop),
         ("sagent", local.sagent),
@@ -235,11 +304,12 @@ def _apply_local_runtime(
         if isinstance(native, NativeCheckout.Config) and target.revision:
             native.revision = target.revision
 
-    trackinizer = runtime.target
-    if isinstance(trackinizer, TrackinizerGraph.Config):
-        local_target = local.trackinizer.get(trackinizer.name)
+    trackinizer = runtime.trackinizer
+    graph = trackinizer.graph if isinstance(trackinizer, Trackinizer.Config) else None
+    if isinstance(graph, TrackinizerGraph.Config):
+        local_target = local.trackinizer.get(graph.name)
         if local_target is not None and local_target.revision:
-            trackinizer.revision = local_target.revision
+            graph.revision = local_target.revision
     _apply_local_values(config, local)
     if (
         local.knowop.executable
@@ -260,6 +330,8 @@ def apply_local_machine_paths(
     runtime = evaluation.runtime
     if local.knowop.host and not runtime.knowop.host:
         runtime.knowop.host = local.knowop.host
+    if local.knowop.profile and not runtime.knowop.profile:
+        runtime.knowop.profile = local.knowop.profile
 
     for owner, target in (
         ("knowop", local.knowop),
@@ -274,40 +346,34 @@ def apply_local_machine_paths(
         native = runtime.native_runtimes.get(name)
         if native is not None:
             _apply_native_machine_paths(native, target)
-    trackinizer = runtime.target
-    if trackinizer is not None:
-        local_target = local.trackinizer.get(trackinizer.name)
+    graph = runtime.trackinizer.graph
+    if graph is not None:
+        local_target = local.trackinizer.get(graph.name)
         if local_target is not None:
             if local_target.repository:
-                trackinizer.repository = (
-                    Path(local_target.repository).expanduser().resolve()
-                )
+                graph.repository = Path(local_target.repository).expanduser().resolve()
             if local_target.executable:
                 executable = str(Path(local_target.executable).expanduser().resolve())
-                trackinizer.command = (executable,)
-                trackinizer.trax_command = (executable,)
+                graph.command = (executable,)
+                graph.trax_command = (executable,)
             if local_target.home:
-                trackinizer.home = Path(local_target.home).expanduser().resolve()
+                graph.home = Path(local_target.home).expanduser().resolve()
             if local_target.service_key_dir:
-                trackinizer.service_key_dir = (
+                graph.service_key_dir = (
                     Path(local_target.service_key_dir).expanduser().resolve()
                 )
-            if local_target.url and not trackinizer.url:
-                trackinizer.url = local_target.url
+            if local_target.url and not graph.url:
+                graph.url = local_target.url
                 deployment = runtime.trackinizer.deployment
                 if not deployment.url:
                     deployment.url = local_target.url
     values = {key.lower(): value for key, value in local.values.items()}
     trax = values.get("trax")
-    if trax and trackinizer is not None:
-        trackinizer.trax_command = (trax,)
+    if trax and graph is not None:
+        graph.trax_command = (trax,)
     service_key_dir = values.get("service_key_dir")
-    if (
-        service_key_dir
-        and trackinizer is not None
-        and trackinizer.service_key_dir is None
-    ):
-        trackinizer.service_key_dir = Path(service_key_dir).expanduser().resolve()
+    if service_key_dir and graph is not None and graph.service_key_dir is None:
+        graph.service_key_dir = Path(service_key_dir).expanduser().resolve()
 
 
 def _apply_local_values(config: Evaluation.Config, local: LocalRuntimeData) -> None:

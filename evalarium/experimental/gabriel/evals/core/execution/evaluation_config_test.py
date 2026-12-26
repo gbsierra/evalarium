@@ -10,8 +10,8 @@ from treekle import json_dumps, json_loads
 import pytest
 
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
-from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
-from evalarium.experimental.gabriel.shared.prompts import Prompt, PromptBlock
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import Evaluation
+from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
     ExecutionBudget,
@@ -25,9 +25,7 @@ if TYPE_CHECKING:
 
 def _prompt(path: Path) -> Prompt.Config:
     prompt = Prompt.Config()
-    block = PromptBlock.Config()
-    block.path = path
-    prompt.blocks["main"] = block
+    prompt.blocks["main"] = path
     return prompt
 
 
@@ -46,12 +44,11 @@ def _evaluation(tmp_path: Path) -> Evaluation.Config:
 
     evaluation = Evaluation.Config()
     evaluation.name = "roundtrip"
-    evaluation.objective = "Preserve the complete evaluation definition."
     evaluation.campaigns["campaign"] = campaign
     evaluation.prompt = _prompt(evaluation_prompt)
     runtime = evaluation.runtime
     assert isinstance(runtime, EvaluationRuntime.Config)
-    runtime.target = target
+    runtime.trackinizer.graph = target
     return evaluation
 
 
@@ -70,7 +67,7 @@ def test_treekle_roundtrip_preserves_evaluation_config(tmp_path: Path) -> None:
     )
 
     assert isinstance(rebuilt.runtime, EvaluationRuntime.Config)
-    target = rebuilt.runtime.target
+    target = rebuilt.runtime.trackinizer.graph
     assert isinstance(target, TrackinizerGraph.Config)
     prompt = rebuilt.prompt
     original_prompt = evaluation.prompt
@@ -89,7 +86,6 @@ def test_treekle_roundtrip_preserves_evaluation_config(tmp_path: Path) -> None:
 def test_traverse_replaces_the_evaluation_budget() -> None:
     evaluation = Evaluation.Config()
     evaluation.name = "budget"
-    evaluation.objective = "Swap the budget."
     matches = list(traverse(evaluation, ExecutionBudget.Config))
     assert len(matches) == 1
     replacement = ExecutionBudget.Config()

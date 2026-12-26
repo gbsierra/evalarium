@@ -15,6 +15,7 @@ from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import 
     Benchmark,
 )
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.campaigns.core.execution import executors
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.session import (
     KnowOpRunResult,
     KnowOpRunSpec,
@@ -22,25 +23,21 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.ses
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.lifecycle import (
     TrackinizerLifecycleAdapter,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime import executors
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.executors import (
+from evalarium.experimental.gabriel.campaigns.core.execution.executors import (
     KnowOpNativeExecutor,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.preflight import (
+from evalarium.experimental.gabriel.campaigns.core.execution.preflight import (
     DeploymentPreflightError,
 )
 from evalarium.experimental.gabriel.evals.core.execution.evaluation import Evaluation
-from evalarium.experimental.gabriel.shared.prompts import (
-    Prompt,
-    PromptBlock,
-)
+from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
     ExecutionBudget,
     KnowOpSession,
     NativeCheckout,
+    Trackinizer,
     TrackinizerGraph,
-    TrackinizerLifecycle,
 )
 
 
@@ -54,7 +51,6 @@ def _evaluation(
 ) -> Evaluation:
     config = Evaluation.Config()
     config.name = "eval"
-    config.objective = "Measure."
     config.benchmarks["c"] = Benchmark.Config()
     if campaign is not None:
         config.campaigns["campaign"] = campaign
@@ -63,7 +59,7 @@ def _evaluation(
     runtime_config = config.runtime
     assert isinstance(runtime_config, EvaluationRuntime.Config)
     if target is not None:
-        runtime_config.target = target
+        runtime_config.trackinizer.graph = target
     if budget is not None:
         runtime_config.budget = budget
     evaluation = Evaluation(config, output_dir=tmp_path / "out")
@@ -225,9 +221,9 @@ def test_a_managed_remote_session_runs_against_its_target(
     campaign = _campaign()
     prompt_path = tmp_path / "p.md"
     prompt_path.write_text("P", encoding="utf-8")
-    campaign.prompt = Prompt.Config(
-        blocks={"prompt": PromptBlock.Config(path=prompt_path)},
-    )
+    prompt = Prompt.Config()
+    prompt.blocks["prompt"] = prompt_path
+    campaign.prompt = prompt
     campaign.skills = (tmp_path / "s.md",)
     target = _target(tmp_path)
     evaluation = _evaluation(
@@ -287,16 +283,18 @@ def test_a_managed_remote_session_runs_against_its_target(
     assert (spec.profile, spec.session_environment_mode) == ("p", "native")
     assert spec.environment is not None
     assert spec.environment["L"] == "1"
+    assert evaluation.target is not None
     assert spec.session_environment == {
         "S": "1",
         "TRACKINIZER_URL": "https://trackinizer.example",
         "TRACKINIZER_TOKEN_FILE": str(tmp_path / "key"),
         "TRACKINIZER_GRAPH": "g",
+        "TRAX_EXECUTABLE": evaluation.target.trax_invocation(),
     }
     assert (spec.time_limit, spec.timeout_seconds) == ("60", 65.0)
     assert spec.sagent_args == ("--max-budget-usd", "2.5", "--x")
     assert spec.trax == Path("trax")
-    assert spec.session_name == "camp-eval-run-1234"
+    assert spec.session_name == ""
     assert spec.initial_prompt == "go"
     assert "- KnowOp host: h" in spec.system_prompt
     assert "Authoritative session environment" not in spec.system_prompt
@@ -635,8 +633,6 @@ def test_a_bare_system_prompt_states_the_defaults(
         "- KnowOp host: <unspecified>\n"
         f"- Campaign result JSON: {(tmp_path / 'out/eval/eval/r/campaign-result.json').resolve()}\n"
         "- Parent session limit: provider-defined; reserve drain time explicitly\n"
-        "Resolved evaluation objective (authoritative):\n"
-        "Measure.\n"
         "When invoking native tools, use the authoritative values above; do "
         "not use saved defaults or another campaign.\n"
     )
@@ -660,9 +656,9 @@ def test_the_system_prompt_states_every_authoritative_value(
     campaign = _manifest(tmp_path, {"a": {"acquisition": "fetch.md"}})
     prompt_path = tmp_path / "p.md"
     prompt_path.write_text("P {{RUN}} {{OTHER}}", encoding="utf-8")
-    campaign.prompt = Prompt.Config(
-        blocks={"prompt": PromptBlock.Config(path=prompt_path)},
-    )
+    prompt = Prompt.Config()
+    prompt.blocks["prompt"] = prompt_path
+    campaign.prompt = prompt
     manifest = tmp_path / "inputs.json"
     evaluation = _evaluation(
         tmp_path,
@@ -682,7 +678,7 @@ def test_the_system_prompt_states_every_authoritative_value(
 
     spec = fake.specs[0]
     assert (spec.knowop, spec.profile, spec.host) == (Path("/opt/ko"), "p", "")
-    trax = f"env TRACKINIZER_URL={url} trackinizer"
+    trax = f"env TRACKINIZER_URL={url} TRACKINIZER_GRAPH=g trackinizer"
     assert spec.system_prompt == (
         "P x {{OTHER}}"
         "\n\nResolved native execution target for this run (authoritative):\n"
@@ -697,12 +693,11 @@ def test_the_system_prompt_states_every_authoritative_value(
         f"- Trackinizer URL: {url}\n"
         f"- Trax executable: {trax}\n"
         "- graph target: g\n"
-        "Resolved evaluation objective (authoritative):\n"
-        "Measure.\n"
         "Authoritative session environment (use these exact values):\n"
         "- RUN=x\n"
         "- TRACKINIZER_GRAPH=g\n"
         f"- TRACKINIZER_URL={url}\n"
+        f"- TRAX_EXECUTABLE={trax}\n"
         "When invoking native tools, use the authoritative values above; do "
         "not use saved defaults or another campaign.\n"
         "When invoking the target's native tools, use the exact command "
@@ -816,7 +811,7 @@ def test_a_campaign_without_an_input_manifest_has_no_contract(
 def test_a_trackinizer_lifecycle_takes_the_declared_exports(tmp_path: Path) -> None:
     target = TrackinizerGraph.Config()
     target.name = "t"
-    config = TrackinizerLifecycle.Config()
+    config = Trackinizer.Config()
     config.initial_export = tmp_path / "seed.jsonl"
     config.final_export = True
     adapter = TrackinizerLifecycleAdapter(config.make())

@@ -9,13 +9,11 @@ from evalarium.experimental.gabriel.benchmarks.core import (
     BenchmarkCase,
     BenchmarkCategory,
     BenchmarkExecutionResult,
-    BenchmarkSplit,
     CaseEvaluationResult,
     CaseManifest,
     CaseSource,
     MetricDefinition,
     PanelDefinition,
-    PanelRecipe,
     ProvenanceEntry,
     ResolvedBenchmark,
     SubstrateReference,
@@ -23,23 +21,19 @@ from evalarium.experimental.gabriel.benchmarks.core import (
     load_benchmark,
     load_case_manifest,
     load_provenance_manifest,
-    load_split_manifest,
     run_benchmark,
 )
 from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     PanelEvaluator,
     PanelExecutor,
 )
-from evalarium.experimental.gabriel.campaigns.core.evidence import RunReceipt
 from evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments import (
     baseline,
 )
-from evalarium.experimental.gabriel.evals.core import Evaluation, IntegrationBinding
+from evalarium.experimental.gabriel.evals.core import IntegrationBinding
+from evalarium.experimental.gabriel.evals.core.evidence import RunReceipt
 from evalarium.experimental.gabriel.evals.core.reporting.comparison import (
     build_comparison,
-)
-from evalarium.experimental.gabriel.shared.prompts.profiles import (
-    research_swarm_v1,
 )
 
 
@@ -53,26 +47,6 @@ def test_benchmark_can_be_holistic() -> None:
         ),
     )
     assert benchmark.objective == "measure research capability"
-
-
-def test_split_manifest_is_typed_and_preserves_protection_state(tmp_path: Path) -> None:
-    path = tmp_path / "splits.json"
-    path.write_text(
-        '{"schema":"rekursiv.benchmark_splits.v1","splits":'
-        '{"holdout":{"status":"pending_curator","protected":true,"target":3}}}',
-        encoding="utf-8",
-    )
-
-    splits = load_split_manifest(path)
-
-    assert splits == (
-        BenchmarkSplit(
-            name="holdout",
-            status="pending_curator",
-            protected=True,
-            target=3,
-        ),
-    )
 
 
 def test_case_manifest_preserves_stable_denominator(tmp_path: Path) -> None:
@@ -127,7 +101,6 @@ def test_panel_rejects_non_list_case_manifest_references(tmp_path: Path) -> None
     path.write_text(
         json.dumps(
             {
-                "schema": "rekursiv.benchmark.v1",
                 "name": "invalid",
                 "objective": "test",
                 "panels": [
@@ -173,12 +146,7 @@ def test_benchmark_report_exposes_expected_and_observed_case_counts() -> None:
 
 
 def test_eval_can_combine_campaign_benchmark_and_inputs() -> None:
-    baseline_eval = Evaluation.Config()
-    baseline_eval.name = "baseline"
-    candidate_eval = Evaluation.Config()
-    candidate_eval.name = "candidate"
     report = build_comparison(
-        (baseline_eval, candidate_eval),
         (
             RunReceipt(
                 campaign_id="substrate-comparison",
@@ -197,6 +165,7 @@ def test_eval_can_combine_campaign_benchmark_and_inputs() -> None:
         ),
         metric="score",
         higher_is_better=True,
+        evaluations=("baseline", "candidate"),
     )
     assert report.winner == "candidate"
 
@@ -207,16 +176,16 @@ def test_integration_and_prompts_are_configgle_factories() -> None:
     built = integration.make()
     assert built.name == "trackinizer.systemone"
 
-    shared = research_swarm_v1().make()
     prompt = baseline().prompt
     assert prompt is not None
     baseline_prompt = prompt.make()
-    assert len(baseline_prompt.blocks) > len(shared.blocks)
-    assert tuple(block.path for block in baseline_prompt.blocks[:3]) == tuple(
-        block.path for block in shared.blocks
-    )
-    assert baseline_prompt.blocks[3].path.name == "native_evidence.md"
-    assert baseline_prompt.blocks[4].path.name == "campaign.md"
+    assert [block.path.name for block in baseline_prompt.blocks[:5]] == [
+        "recursive_swarm.md",
+        "execution_coordination.md",
+        "deadline.md",
+        "native_evidence.md",
+        "campaign.md",
+    ]
 
 
 def test_benchmark_loader_preserves_contract_metadata_and_rejects_unknown_fields(
@@ -224,15 +193,13 @@ def test_benchmark_loader_preserves_contract_metadata_and_rejects_unknown_fields
 ) -> None:
 
     raw = {
-        "schema": "rekursiv.benchmark.v1",
         "name": "example-benchmark",
-        "version": 0.1,
+        "version": "0.1",
         "status": "experimental",
         "objective": "Measure the example",
         "panels": [{"name": "example", "objective": "Measure the example"}],
         "runner": "runner.py",
         "acquisition": "acquisition.json",
-        "source_manifest": "manifest.json",
     }
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(raw), encoding="utf-8")
@@ -241,39 +208,38 @@ def test_benchmark_loader_preserves_contract_metadata_and_rejects_unknown_fields
 
     assert benchmark.schema == "rekursiv.benchmark.v1"
     assert benchmark.runner == "runner.py"
-    assert benchmark.metadata["source_manifest"] == "manifest.json"
+    assert benchmark.version == "0.1"
 
     path.write_text(json.dumps({**raw, "unknown": True}), encoding="utf-8")
-    with pytest.raises(ValueError, match="unknown benchmark fields"):
+    with pytest.raises(ValueError, match="unknown field"):
         load_benchmark(path)
 
 
-def test_benchmark_loader_normalizes_panels_cases_metrics_and_suites(
-    tmp_path: Path,
-) -> None:
+def test_benchmark_loader_reads_panel_cases_and_metrics(tmp_path: Path) -> None:
 
     path = tmp_path / "benchmark.json"
     path.write_text(
         json.dumps(
             {
-                "schema": "rekursiv.benchmark.v1",
                 "name": "holistic",
                 "objective": "measure research capability",
                 "panels": [
                     {
                         "name": "retrieval",
                         "objective": "retrieve evidence",
-                        "substrate": {
-                            "owner": "wesearch",
-                            "name": "retrieval",
-                            "revision": "source-v1",
-                            "kind": "research_substrate",
-                        },
+                        "substrates": [
+                            {
+                                "owner": "wesearch",
+                                "name": "retrieval",
+                                "revision": "source-v1",
+                                "kind": "research_substrate",
+                            },
+                        ],
                         "cases": [
                             {
-                                "id": "retrieval-001",
+                                "case_id": "retrieval-001",
                                 "split": "validation",
-                                "input": "corpus/item-001",
+                                "input_ref": "corpus/item-001",
                             },
                         ],
                         "metrics": [
@@ -281,13 +247,6 @@ def test_benchmark_loader_normalizes_panels_cases_metrics_and_suites(
                         ],
                     },
                 ],
-                "suites": {
-                    "smoke": {
-                        "panels": ["retrieval"],
-                        "cases": ["retrieval-001"],
-                        "protected": False,
-                    },
-                },
             },
         ),
         encoding="utf-8",
@@ -295,11 +254,13 @@ def test_benchmark_loader_normalizes_panels_cases_metrics_and_suites(
 
     benchmark = load_benchmark(path)
 
-    assert benchmark.panels[0].substrate == SubstrateReference(
-        owner="wesearch",
-        name="retrieval",
-        revision="source-v1",
-        kind="research_substrate",
+    assert benchmark.panels[0].substrates == (
+        SubstrateReference(
+            owner="wesearch",
+            name="retrieval",
+            revision="source-v1",
+            kind="research_substrate",
+        ),
     )
     assert benchmark.panels[0].cases == (
         BenchmarkCase(
@@ -310,17 +271,17 @@ def test_benchmark_loader_normalizes_panels_cases_metrics_and_suites(
         ),
     )
     assert benchmark.panels[0].metrics == (MetricDefinition(name="recall"),)
-    assert benchmark.suites[0].name == "smoke"
 
 
 def test_benchmark_loader_supports_categories_and_provenance(tmp_path: Path) -> None:
 
-    (tmp_path / "provenance.json").write_text(
+    path = tmp_path / "benchmark.json"
+    path.write_text(
         json.dumps(
             {
-                "schema": "rekursiv.provenance.v1",
-                "name": "fixture-provenance",
-                "entries": [
+                "name": "categorized",
+                "objective": "measure categorized research",
+                "provenance": [
                     {
                         "id": "source-a",
                         "kind": "external_dataset",
@@ -335,18 +296,6 @@ def test_benchmark_loader_supports_categories_and_provenance(tmp_path: Path) -> 
                         "parents": ["source-a"],
                     },
                 ],
-            },
-        ),
-        encoding="utf-8",
-    )
-    path = tmp_path / "benchmark.json"
-    path.write_text(
-        json.dumps(
-            {
-                "schema": "rekursiv.benchmark.v1",
-                "name": "categorized",
-                "objective": "measure categorized research",
-                "provenance_manifest": "provenance.json",
                 "categories": [
                     {
                         "name": "research",
@@ -365,12 +314,6 @@ def test_benchmark_loader_supports_categories_and_provenance(tmp_path: Path) -> 
                                     },
                                 ],
                                 "provenance_refs": ["generated-a"],
-                                "recipe": {
-                                    "name": "source-a-recipe",
-                                    "inputs": ["source-a"],
-                                    "steps": ["normalize"],
-                                    "output": "generated-a",
-                                },
                             },
                         ],
                     },
@@ -398,14 +341,9 @@ def test_benchmark_loader_supports_categories_and_provenance(tmp_path: Path) -> 
                             provenance_refs=("source-a",),
                         ),
                     ),
-                    recipe=PanelRecipe(
-                        name="source-a-recipe",
-                        inputs=("source-a",),
-                        steps=("normalize",),
-                        output="generated-a",
-                    ),
                     provenance_refs=("generated-a",),
                     category="research",
+                    manifest_path=path,
                 ),
             ),
             provenance_refs=("source-a",),
@@ -421,8 +359,6 @@ def test_provenance_loader_rejects_invalid_digest(tmp_path: Path) -> None:
     path.write_text(
         json.dumps(
             {
-                "schema": "rekursiv.provenance.v1",
-                "name": "invalid",
                 "entries": [
                     {
                         "id": "source",
@@ -618,7 +554,6 @@ def test_benchmark_loader_reads_repo_and_topic_identity(tmp_path: Path) -> None:
     path.write_text(
         json.dumps(
             {
-                "schema": "rekursiv.benchmark.v1",
                 "name": "trackinizer-memory",
                 "repo": "trackinizer",
                 "topic": "long_horizon_memory",

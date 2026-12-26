@@ -1,6 +1,6 @@
 # Campaign execution
 
-This package turns an Evalarium evaluation into a real campaign run.
+This package is the campaign backend for a Sagent evaluation.
 
 The normal path is:
 
@@ -20,30 +20,26 @@ KnowOp owns session submission and host placement. Sagent owns the agent loop.
 The agent may use PriML, Trackinizer, or other tools during the campaign. Those
 repositories remain the owners of their own behavior.
 
-## Directories
+## Files
 
 `inputs.py` lists the campaign input manifest and the local files it declares.
+
+`executors.py` connects an evaluation to KnowOp and Trackinizer.
+
+`preflight.py` validates KnowOp execution topology.
 
 ### `adapters/`
 
 Thin boundaries to native tools.
 
-- `adapters/knowop/session.py` submits and monitors Sagent sessions through KnowOp.
+- `adapters/knowop/session.py` binds KnowOp's CLI and host connection.
+- `adapters/knowop/run.py` sequences launch, first prompt, wait, and timeout stop.
+- `adapters/trackinizer/send.py` delivers the first session prompt through `trax send`.
 - `adapters/trackinizer/lifecycle.py` coordinates Trackinizer lifecycle and evidence operations.
 - `adapters/trackinizer/deployment.py` starts and stops a local Trackinizer server.
 
-### `runtime/`
-
-Evaluation orchestration and execution support.
-
-- `launch.py` is the command-line entrypoint.
-- `executors.py` connects an evaluation to KnowOp and Trackinizer.
-- `lifecycle.py` runs target phases such as preparation and artifact
-  collection.
-- `capabilities.py` defines the lifecycle protocols.
-- `results.py` normalizes native outcomes into an Evalarium result and receipt.
-- `native_runtime.py` validates pinned checkouts and interpreters.
-- `preflight.py` validates execution topology.
+Evaluation launch, receipts, and run results live in
+[`../../../evals/core/`](../../../evals/core/).
 
 ## Ownership rule
 

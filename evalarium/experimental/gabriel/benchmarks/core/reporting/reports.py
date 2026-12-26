@@ -5,14 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import json
-
-from treekle import PlainTree, from_plain, to_plain
+from evalarium.experimental.gabriel.lib.files import write_json
+from evalarium.experimental.gabriel.lib.records import plain_dict
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
+
+    from treekle import PlainTree
 
     from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
         CaseEvaluationResult,
@@ -20,23 +21,6 @@ if TYPE_CHECKING:
     from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
         ResolvedBenchmark,
     )
-
-
-def write_json(destination: Path, payload: PlainTree) -> Path:
-    """Write ``payload`` as stable, indented JSON.
-
-    Args:
-      destination: The file to write; its parent is created.
-      payload: The plain data to write.
-
-    Returns:
-      path: The resolved file written.
-
-    """
-    path = destination.expanduser().resolve()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes((json.dumps(payload, indent=2, sort_keys=True) + "\n").encode())
-    return path
 
 
 def case_identity(panel: str, case_id: str) -> str:
@@ -62,7 +46,7 @@ class PanelReport:
           payload: Its non-default fields by name.
 
         """
-        return from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
+        return plain_dict(self)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -83,7 +67,7 @@ class BenchmarkReport:
           payload: Its schema, then its non-default fields by name.
 
         """
-        payload = from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
+        payload = plain_dict(self)
         return {"schema": "rekursiv.benchmark_report.v1", **payload}
 
     def write(self, destination: Path) -> Path:
@@ -165,5 +149,4 @@ __all__ = [
     "PanelReport",
     "build_benchmark_report",
     "case_identity",
-    "write_json",
 ]

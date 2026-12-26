@@ -20,7 +20,7 @@ from treekle import PlainTree, from_plain, json_loads
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.deployment import (
     LocalTrackinizerDeployment,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
+from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
     git_output,
     require_capabilities,
 )
@@ -32,8 +32,8 @@ if TYPE_CHECKING:
     from http.client import HTTPResponse
 
     from evalarium.experimental.gabriel.shared.runtime import (
+        Trackinizer,
         TrackinizerGraph,
-        TrackinizerLifecycle,
     )
 
 
@@ -48,7 +48,7 @@ class TrackinizerLifecycleAdapter:
     to request each phase and supplies the optional starting export.
     """
 
-    def __init__(self, settings: TrackinizerLifecycle) -> None:
+    def __init__(self, settings: Trackinizer) -> None:
         self.settings = settings
         self.trax_environment_unset = settings.trax_environment_unset
         self.readiness_kind = settings.readiness_kind

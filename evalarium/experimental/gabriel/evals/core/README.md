@@ -10,11 +10,16 @@ is done by passing multiple complete configs to `EvaluationRunner`.
 
 | Module | What it owns |
 | --- | --- |
-| [`definition/evaluation.py`](definition/evaluation.py) | `Evaluation` and its complete Configgle definition |
+| [`execution/evaluation.py`](execution/evaluation.py) | `Evaluation` and its complete Configgle definition |
+| [`execution/launch.py`](execution/launch.py) | CLI launcher for evaluation factories |
+| [`execution/runner.py`](execution/runner.py) | `EvaluationRunner` (sequences complete configs and repetitions) |
 | [`definition/integrations.py`](definition/integrations.py) | Optional native integration bindings used by a complete evaluation |
-| [`execution/plan.py`](execution/plan.py) | `ExecutionPlan` (the per-run handoff to executors and integrations) |
+| [`execution/plan.py`](execution/plan.py) | `ExecutionPlan` and the helpers that build it for one run |
 | [`execution/benchmark.py`](execution/benchmark.py) | `BenchmarkRunExecutor` (runs a benchmark via `benchmarks.core.run_benchmark()`) |
-| [`evidence/`](evidence/) | `CandidateManifest`, `EvaluationExecution`, and `EvaluationRun` persisted handoffs and records |
+| [`execution/results.py`](execution/results.py) | `ExecutionResult` and receipt conversion |
+| [`execution/lifecycle.py`](execution/lifecycle.py) | Generic target lifecycle phases |
+| [`execution/native_runtime.py`](execution/native_runtime.py) | Pinned native checkout checks |
+| [`evidence/`](evidence/) | `RunReceipt`, `CandidateManifest`, `EvaluationExecution`, and `EvaluationRun` |
 | [`reporting/comparison.py`](reporting/comparison.py) | Optional explicit scalar comparison of receipts |
 
 ## How the pieces fit
@@ -39,7 +44,6 @@ result = EvaluationRunner.run((baseline, systemone))
 ```
 
 Each config may use Configgle overrides while it is being constructed, but the
-runner receives finalized, independent definitions. Candidate-specific values
-are passed through `candidate`; native wiring is passed through
-`integrations`. There is no `Treatment`, selected arm, or treatment list in the
-evaluation core.
+runner receives finalized, independent definitions. Native wiring is passed
+through `integrations`. There is no `Treatment`, selected arm, or treatment
+list in the evaluation core.

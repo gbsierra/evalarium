@@ -4,22 +4,23 @@ from typing import TYPE_CHECKING
 
 import json
 
-from configgle import InlineConfig
+from configgle import Fig, InlineConfig
 from treekle import PlainTree, json_loads
 
 import pytest
 
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
-from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import RunReceipt
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime import launch
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.launch import (
+from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
+from evalarium.experimental.gabriel.evals.core.execution import launch
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.launch import (
     apply_local_machine_paths,
+    evaluation_from_factory,
     main,
     run_factory,
 )
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
-    Evaluation,
-    NoOpExecutor,
+from evalarium.experimental.gabriel.evals.core.execution.results import (
+    ExecutionResult,
 )
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
@@ -34,23 +35,52 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-_HERE = "evalarium.experimental.gabriel.campaigns.core.execution.runtime.launch_test"
+_HERE = "evalarium.experimental.gabriel.evals.core.execution.launch_test"
+
+
+class NoOpExecutor:
+    """Test executor that returns a configured result without native work."""
+
+    class Config(Fig["NoOpExecutor"]):
+        status: str = "complete"
+        """Status written to the emitted ExecutionResult."""
+
+        note: str = "No native work submitted."
+        """Diagnostic message recorded on the result."""
+
+    def __init__(self, config: Config) -> None:
+        self.status = config.status
+        self.note = config.note
+
+    def execute(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: object | None = None,
+    ) -> ExecutionResult:
+        """Return a configured result without invoking native tools."""
+        del plan
+        return ExecutionResult(
+            status=self.status,
+            diagnostics={"note": self.note, "evaluation": eval_run.name},
+            run_id=run_id,
+        )
 
 
 def evaluation() -> Evaluation.Config:
     """Return a runnable evaluation that executes nothing."""
     config = Evaluation.Config()
     config.name = "eval"
-    config.objective = "Measure."
     config.campaigns["c"] = Campaign.Config(name="c")
     config.executor = NoOpExecutor.Config()
     return config
 
 
 def other_evaluation() -> Evaluation.Config:
-    """Return ``evaluation`` with a different objective."""
+    """Return ``evaluation`` with a different docstring."""
     config = evaluation()
-    config.objective = "Measure again."
+    config.doc = "Measure again."
     return config
 
 
@@ -93,14 +123,14 @@ def native_evaluation() -> Evaluation.Config:
     config.runtime = runtime
     target = TrackinizerGraph.Config()
     target.name = "baseline"
-    runtime.target = target
+    runtime.trackinizer.graph = target
     return config
 
 
 def test_a_factory_runs_and_reports(tmp_path: Path) -> None:
     receipt = run_factory(
         f"{_HERE}.evaluation",
-        overrides=("objective=Changed.",),
+        overrides=("doc=Changed.",),
         output_dir=tmp_path,
         run_id="r",
     )
@@ -131,7 +161,10 @@ def test_a_run_without_an_output_writes_nothing(
 
 def test_local_runtime_host_joins_the_runtime(tmp_path: Path) -> None:
     local = tmp_path / "runtime.local.json"
-    local.write_text(json.dumps({"KNOWOP_HOST": "h", "extra": "x"}), encoding="utf-8")
+    local.write_text(
+        json.dumps({"knowop": {"host": "h"}, "values": {"extra": "x"}}),
+        encoding="utf-8",
+    )
     made = Evaluation(evaluation())
 
     apply_local_machine_paths(made, load_local_runtime(local))
@@ -141,7 +174,7 @@ def test_local_runtime_host_joins_the_runtime(tmp_path: Path) -> None:
 
 def test_a_local_runtime_without_a_host_leaves_the_host_empty(tmp_path: Path) -> None:
     local = tmp_path / "runtime.local.json"
-    local.write_text(json.dumps({"extra": "x"}), encoding="utf-8")
+    local.write_text(json.dumps({"values": {"extra": "x"}}), encoding="utf-8")
     made = Evaluation(hosted_evaluation())
 
     apply_local_machine_paths(made, load_local_runtime(local))
@@ -150,9 +183,59 @@ def test_a_local_runtime_without_a_host_leaves_the_host_empty(tmp_path: Path) ->
     assert made.runtime.knowop.profile == "p"
 
 
+def test_local_runtime_profile_joins_an_empty_runtime(tmp_path: Path) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(
+        json.dumps({"knowop": {"profile": "127.0.0.1-8790"}}),
+        encoding="utf-8",
+    )
+    made = Evaluation(evaluation())
+
+    apply_local_machine_paths(made, load_local_runtime(local))
+
+    assert made.runtime.knowop.profile == "127.0.0.1-8790"
+
+
+def test_a_filled_profile_is_kept_over_the_local_profile(tmp_path: Path) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(
+        json.dumps({"knowop": {"profile": "127.0.0.1-8790"}}),
+        encoding="utf-8",
+    )
+    made = Evaluation(hosted_evaluation())
+
+    apply_local_machine_paths(made, load_local_runtime(local))
+
+    assert made.runtime.knowop.profile == "p"
+
+
+def test_local_runtime_profile_joins_the_printed_config(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(
+        json.dumps({"knowop": {"profile": "127.0.0.1-8790"}}),
+        encoding="utf-8",
+    )
+
+    status = main(
+        [
+            f"{_HERE}.evaluation",
+            "--print-only",
+            "--local-runtime",
+            str(local),
+        ],
+    )
+
+    printed = capsys.readouterr().out
+    assert status == 0
+    assert "127.0.0.1-8790" in printed
+
+
 def test_a_filled_host_is_kept_over_the_local_host(tmp_path: Path) -> None:
     local = tmp_path / "runtime.local.json"
-    local.write_text(json.dumps({"KNOWOP_HOST": "h"}), encoding="utf-8")
+    local.write_text(json.dumps({"knowop": {"host": "h"}}), encoding="utf-8")
     made = Evaluation(hosted_evaluation())
     made.runtime.knowop.host = "preset"
 
@@ -166,7 +249,7 @@ def test_local_runtime_values_skip_an_unmanaged_runtime(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     local = tmp_path / "runtime.local.json"
-    local.write_text(json.dumps({"KNOWOP_HOST": "h"}), encoding="utf-8")
+    local.write_text(json.dumps({"knowop": {"host": "h"}}), encoding="utf-8")
 
     main([f"{_HERE}.unmanaged_runtime", "--local-runtime", str(local), "--print-only"])
 
@@ -178,14 +261,10 @@ def test_the_cli_diffs_two_factories(capsys: pytest.CaptureFixture[str]) -> None
         main([f"{_HERE}.evaluation", "--diff-with", f"{_HERE}.other_evaluation"]) == 0
     )
 
-    assert capsys.readouterr().out.splitlines()[1].split() == [
-        "objective",
-        "│",
-        "'Measure.'",
-        "│",
-        "'Measure",
-        "again.'",
-    ]
+    printed = capsys.readouterr().out
+    assert "doc" in printed
+    assert "Measure again." in printed
+    assert "Return a runnable" in printed
 
 
 def test_the_cli_help_shows_the_module_doc_and_override_syntax(
@@ -218,7 +297,7 @@ def test_the_cli_help_survives_a_missing_module_doc(
 
 def test_a_factory_reads_its_local_runtime(tmp_path: Path) -> None:
     local = tmp_path / "runtime.local.json"
-    local.write_text(json.dumps({"extra": "x"}), encoding="utf-8")
+    local.write_text(json.dumps({"values": {"extra": "x"}}), encoding="utf-8")
 
     receipt = run_factory(f"{_HERE}.evaluation", local_runtime=local, run_id="r")
     baseline = run_factory(f"{_HERE}.evaluation", run_id="baseline")
@@ -263,7 +342,7 @@ def test_the_cli_prints_a_catalog_factory_with_overrides(
 
     printed = capsys.readouterr().out
     assert status == 0
-    assert "systemone-aircopbench-baseline" in printed
+    assert "systemone_aircopbench.baseline" in printed
     assert "2.5" in printed
 
 
@@ -279,7 +358,7 @@ def test_the_cli_runs_a_factory(
             "--run-id",
             "r",
             "--override",
-            "objective=Changed.",
+            "doc=Changed.",
         ],
     )
 
@@ -290,6 +369,17 @@ def test_the_cli_runs_a_factory(
     assert isinstance(provenance, dict)
     assert "config" not in provenance
     assert isinstance(provenance["resolved_config_sha256"], str)
+
+
+def test_launch_stamps_a_blank_factory_identity() -> None:
+    config = evaluation_from_factory(
+        "evalarium.experimental.gabriel.evals.catalog."
+        "wesearch_example.experiments.oscillator",
+    )
+    assert config.name == "wesearch_example.oscillator"
+    assert config.doc == (
+        "Campaign layer: Oscillator hillclimb with WeSearch available."
+    )
 
 
 def test_a_factory_must_build_an_evaluation() -> None:
@@ -364,7 +454,7 @@ def test_local_runtime_overlays_native_and_target_paths(tmp_path: Path) -> None:
     knowop = made.runtime.native_runtimes["knowop"]
     sagent = made.runtime.native_runtimes["sagent"]
     priml = made.runtime.native_runtimes["priml"]
-    target = made.runtime.target
+    target = made.runtime.trackinizer.graph
     assert knowop.repository == knowop_repo.resolve()
     assert sagent.python == sagent_python.resolve()
     assert priml.executable == priml_exec.resolve()

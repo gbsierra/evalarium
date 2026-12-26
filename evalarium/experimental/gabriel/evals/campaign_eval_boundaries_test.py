@@ -1,14 +1,19 @@
 from pathlib import Path
 from typing import Final
 
-from evalarium.experimental.gabriel.campaigns.catalog.aircopbench.campaign import aircopbench
-from evalarium.experimental.gabriel.evals.catalog.long_horizon_memory.experiments import (
-    protocol as memory_protocol,
+from evalarium.experimental.gabriel.campaigns.catalog.aircopbench.campaign import (
+    aircopbench,
 )
 from evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments import (
     baseline,
     protocol,
     systemone,
+)
+from evalarium.experimental.gabriel.evals.core.execution.launch import (
+    stamp_run_identity,
+)
+from evalarium.experimental.gabriel.shared.prompts import (
+    render_prompts,
 )
 
 
@@ -23,30 +28,45 @@ def test_aircopbench_campaign_and_systemone_eval_have_separate_boundaries() -> N
     assert (campaign / "campaign.py").is_file()
     assert (campaign / "prompts" / "campaign.md").is_file()
     assert (evaluation / "experiments.py").is_file()
-    assert baseline().make().name == "systemone-aircopbench-baseline"
-    assert systemone().make().name == "systemone-aircopbench-systemone"
+    baseline_evaluation = baseline()
+    systemone_evaluation = systemone()
+    stamp_run_identity(
+        baseline_evaluation,
+        "evalarium.experimental.gabriel.evals.catalog."
+        "systemone_aircopbench.experiments.baseline",
+    )
+    stamp_run_identity(
+        systemone_evaluation,
+        "evalarium.experimental.gabriel.evals.catalog."
+        "systemone_aircopbench.experiments.systemone",
+    )
+    assert baseline_evaluation.make().name == "systemone_aircopbench.baseline"
+    assert systemone_evaluation.make().name == "systemone_aircopbench.systemone"
 
 
 def test_systemone_protocol_declares_both_arms() -> None:
-    evaluations = protocol()
-    assert tuple(arm.name for arm in evaluations) == (
-        "systemone-aircopbench-baseline",
-        "systemone-aircopbench-systemone",
-    )
-
-
-def test_memory_protocol_declares_both_arms() -> None:
-    evaluations = memory_protocol()
-    assert tuple(arm.name for arm in evaluations) == (
-        "long-horizon-memory-no-memory",
-        "long-horizon-memory-trackinizer-graph",
+    stamped = []
+    for factory_name, config in zip(
+        ("baseline", "systemone"),
+        protocol(),
+        strict=True,
+    ):
+        stamp_run_identity(
+            config,
+            "evalarium.experimental.gabriel.evals.catalog."
+            f"systemone_aircopbench.experiments.{factory_name}",
+        )
+        stamped.append(config.name)
+    assert tuple(stamped) == (
+        "systemone_aircopbench.baseline",
+        "systemone_aircopbench.systemone",
     )
 
 
 def test_aircopbench_campaign_contains_the_native_task_in_its_prompt() -> None:
     campaign = aircopbench().make()
     assert campaign.prompt is not None
-    rendered, _ = campaign.prompt.render()
+    rendered, _ = render_prompts(campaign.prompt)
     assert "exp_smolvlm2_dev" in rendered
 
 

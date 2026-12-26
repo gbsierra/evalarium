@@ -3,77 +3,59 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from collections.abc import MutableMapping, MutableSequence
+from dataclasses import field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import hashlib
 import inspect
 import uuid
 
-from configgle import Fig
+from configgle import Fig, Makeable
 from treekle import PlainTree, json_dumps
 
-from evalarium.experimental.gabriel.campaigns.core.execution.inputs import (
-    declared_input_paths,
+from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+    Benchmark,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.lifecycle import (
-    run_target_phases,
-)
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.native_runtime import (
-    validate_native_runtimes,
-)
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
-    ExecutionResult,
-)
-from evalarium.experimental.gabriel.evals.core.definition.evaluation import (
-    Evaluation as EvaluationDefinition,
+from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.evals.core.definition.integrations import (
+    IntegrationBinding,
 )
 from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
     CandidateManifest,
 )
-from evalarium.experimental.gabriel.evals.core.evidence.runs import (
-    EvaluationExecution,
-    EvaluationRun,
-    aggregate_status,
-)
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.execution.plan import ExecutionPlan
-from evalarium.experimental.gabriel.lib.files import sha256
-from evalarium.experimental.gabriel.shared.prompts import (
-    render_prompts,
+from evalarium.experimental.gabriel.evals.core.execution.lifecycle import (
+    run_target_phases,
 )
+from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
+    validate_native_runtimes,
+)
+from evalarium.experimental.gabriel.evals.core.execution.plan import (
+    ExecutionPlan,
+    build_plan,
+    render_evaluation_prompt,
+)
+from evalarium.experimental.gabriel.evals.core.execution.results import (
+    ExecutionResult,
+)
+from evalarium.experimental.gabriel.shared.prompts import Prompt
+from evalarium.experimental.gabriel.shared.runtime import EvaluationRuntime
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
-    from evalarium.experimental.gabriel.campaigns.core.definition.campaign import (
-        Campaign,
-    )
-    from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import (
+    from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
         RunReceipt,
     )
-    from evalarium.experimental.gabriel.shared.runtime import (
-        TrackinizerGraph,
-    )
 
 
-class NoOpExecutor:
-    """Test executor that returns a configured result without native work."""
-
-    class Config(Fig["NoOpExecutor"]):
-        status: str = "complete"
-        """Status written to the emitted ExecutionResult."""
-
-        note: str = "No native work submitted."
-        """Diagnostic message recorded on the result."""
-
-    def __init__(self, config: Config) -> None:
-        self.status = config.status
-        self.note = config.note
+class Executor(Protocol):
+    """Backend that performs one resolved evaluation run."""
 
     def execute(
         self,
@@ -82,33 +64,12 @@ class NoOpExecutor:
         run_id: str,
         plan: ExecutionPlan | None = None,
     ) -> ExecutionResult:
-        """Return a configured result without invoking native tools.
-
-        Args:
-          eval_run: The evaluation.
-          run_id: The run.
-          plan: Unused.
-
-        Returns:
-          result: The configured status and note.
-
-        """
-        del plan
-        return ExecutionResult(
-            status=self.status,
-            diagnostics={"note": self.note, "evaluation": eval_run.name},
-            run_id=run_id,
-        )
+        """Run one evaluation and return its execution result."""
+        ...
 
 
-class PassthroughCollector:
-    """Default collector that leaves ExecutionResult unchanged."""
-
-    class Config(Fig["PassthroughCollector"]):
-        pass
-
-    def __init__(self, config: Config) -> None:
-        del config
+class Collector(Protocol):
+    """Component that normalizes an execution into the evaluation receipt."""
 
     def collect(
         self,
@@ -117,19 +78,8 @@ class PassthroughCollector:
         execution: ExecutionResult,
         run_id: str,
     ) -> ExecutionResult:
-        """Return the execution unchanged.
-
-        Args:
-          eval_run: Unused.
-          execution: The executor's result.
-          run_id: Unused.
-
-        Returns:
-          result: ``execution``.
-
-        """
-        del eval_run, run_id
-        return execution
+        """Normalize one execution into the result the receipt records."""
+        ...
 
 
 def _merge_results(
@@ -163,15 +113,67 @@ def _merge_results(
     )
 
 
-def config_digest(config: EvaluationDefinition.Config) -> str:
+def config_digest(config: Evaluation.Config) -> str:
     """Return the deterministic digest of an evaluation definition."""
     encoded = json_dumps(
         config,
-        target=EvaluationDefinition.Config,
+        target=Evaluation.Config,
         sort_keys=True,
         separators=(",", ":"),
     )
     return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def _finalize_receipt(
+    evaluation: Evaluation,
+    plan: ExecutionPlan,
+    execution: ExecutionResult,
+    *,
+    run_id: str,
+    output_dir: Path | None,
+) -> RunReceipt:
+    """Stamp plan provenance onto the collected execution and write the receipt."""
+    receipt = execution.to_receipt(
+        campaign_id=(
+            evaluation.primary_campaign.name
+            if evaluation.primary_campaign
+            else evaluation.name
+        ),
+        evaluation_id=evaluation.name,
+        run_id=run_id,
+    )
+    provenance: dict[str, PlainTree] = {
+        **receipt.provenance,
+        "base_config_sha256": plan.base_config_sha256,
+        "resolved_config_sha256": plan.resolved_config_sha256,
+    }
+    if plan.prompt_sources:
+        provenance["prompt_sources"] = list(plan.prompt_sources)
+    if plan.prompt_sha256 is not None:
+        provenance["prompt_sha256"] = plan.prompt_sha256
+    if plan.skill_sources:
+        provenance["skill_sources"] = list(plan.skill_sources)
+    if plan.skill_digests:
+        provenance["skill_digests"] = dict(plan.skill_digests)
+    if (
+        evaluation.sagent.model_provider is not None
+        and evaluation.sagent.model_provider != ""
+        and evaluation.sagent.model is not None
+        and evaluation.sagent.model != ""
+    ):
+        provenance["sagent_model"] = (
+            f"{evaluation.sagent.model_provider}/{evaluation.sagent.model}"
+        )
+    final_receipt = replace(
+        receipt,
+        native_revisions={**plan.native_revisions, **receipt.native_revisions},
+        input_digests={**plan.input_digests, **receipt.input_digests},
+        provenance=provenance,
+    )
+    if output_dir is not None:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        final_receipt.write(output_dir / f"{run_id}.json")
+    return final_receipt
 
 
 class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
@@ -181,10 +183,35 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
     executes the pieces the config declared.
     """
 
-    # The Configgle definition lives in ``core.definition``.  Keeping this
-    # alias preserves the established ``Evaluation.Config`` API while keeping
-    # execution behavior in this module.
-    Config = EvaluationDefinition.Config
+    class Config(Fig["Evaluation"]):
+        name: str = ""
+        """Receipt id. Launch fills it from the factory path when empty."""
+        doc: str = ""
+        """Factory docstring. Launch fills it when empty."""
+
+        campaigns: MutableMapping[str, Makeable[Campaign]] = field(
+            default_factory=dict[str, Makeable[Campaign]],
+        )
+        benchmarks: MutableMapping[str, Makeable[Benchmark]] = field(
+            default_factory=dict[str, Makeable[Benchmark]],
+        )
+
+        runtime: Makeable[EvaluationRuntime] = field(
+            default_factory=EvaluationRuntime.Config
+        )
+
+        # Sagent backend, or a benchmark runner when the evaluation is
+        # benchmark-only. Execution supplies the benchmark runner when unset.
+        executor: Makeable[Executor] | None = None
+        collector: Makeable[Collector] | None = None
+
+        prompt: Makeable[Prompt] | None = None
+        inputs: tuple[Path, ...] = ()
+        """Eval-owned provenance files hashed into the run receipt."""
+        integrations: MutableSequence[Makeable[IntegrationBinding]] = field(
+            default_factory=list[Makeable[IntegrationBinding]],
+        )
+        """Native integrations enabled by this evaluation."""
 
     def __init__(
         self,
@@ -194,8 +221,8 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         output_dir: Path | None = None,
     ) -> None:
         # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
-        if not config.name.strip() or not config.objective.strip():
-            raise ValueError("eval name and objective must not be empty")
+        if not config.name.strip():
+            raise ValueError("eval name must not be empty")
         # pragma: no mutate end
         # Each evaluation is already a complete, independently reproducible
         # definition. A/B comparison is performed across complete configs.
@@ -203,7 +230,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         self.config = config
         self.resolved_config_sha256 = config_digest(config)
         self.name = config.name
-        self.objective = config.objective
+        self.doc = config.doc
         self.campaigns = {
             key: campaign.make() for key, campaign in config.campaigns.items()
         }
@@ -217,15 +244,12 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         self.runtime = config.runtime.make()
         self.sagent = self.runtime.sagent
         self.budget = self.runtime.budget
-        self.candidate = dict(config.candidate)
         self.integrations = tuple(item.make() for item in config.integrations)
         self.executor = config.executor.make() if config.executor is not None else None
         self.collector = (
-            config.collector.make()
-            if config.collector is not None
-            else PassthroughCollector.Config().make()
+            config.collector.make() if config.collector is not None else None
         )
-        self.target = self.runtime.target
+        self.target = self.runtime.trackinizer.graph
         session_executor = self.executor if self.launches_sagent else None
         lifecycle_for = getattr(session_executor, "lifecycle_for", None)
         self.lifecycle = lifecycle_for(self) if callable(lifecycle_for) else None
@@ -234,11 +258,6 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         )
         self.prompt = config.prompt.make() if config.prompt is not None else None
         self.output_dir = output_dir
-
-    @classmethod
-    def config_digest(cls, config: Evaluation.Config) -> str:
-        """Return the canonical digest of an evaluation configuration."""
-        return config_digest(config)
 
     @property
     def primary_campaign(self) -> Campaign | None:
@@ -253,86 +272,9 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         executor = self.executor
         return executor is not None and not isinstance(executor, BenchmarkRunExecutor)
 
-    @property
-    def selected_target(self) -> TrackinizerGraph | None:
-        """The Trackinizer target owned by this evaluation, if any."""
-        return self.target
-
     def render_prompt(self) -> tuple[str, tuple[str, ...], str | None]:
-        """Compose the ordered prompt sources and hash them.
-
-        The evaluation prompt is the complete rendered prompt when it is set.
-        Campaign prompts are used only when the evaluation declares none. A
-        missing file is skipped.
-
-        Returns:
-          rendered: The composed prompt.
-          sources: The files it came from.
-          digest: Its SHA-256 digest, or ``None`` when empty.
-
-        """
-        if self.prompt is not None:
-            rendered, sources = render_prompts(self.prompt)
-        else:
-            rendered, sources = render_prompts(
-                *(campaign.prompt for campaign in self.campaigns.values()),
-            )
-        if not rendered:
-            return "", (), None
-        return (
-            rendered,
-            tuple(str(path) for path in sources),
-            hashlib.sha256(rendered.encode()).hexdigest(),
-        )
-
-    def compute_input_digests(self) -> dict[str, str]:
-        """Hash readable campaign and evaluation provenance files.
-
-        Returns:
-          digests: Each readable input's SHA-256 digest, by file name.
-
-        Missing or unreadable paths are omitted to preserve the existing
-        prompt-contract behavior. Required-resource enforcement belongs to the
-        native runtime that owns that resource, not to this path collector.
-
-        """
-        paths = list(self.config.inputs)
-        for campaign in self.campaigns.values():
-            paths.extend(declared_input_paths(campaign.input_manifest))
-        digests: dict[str, str] = {}
-        for path in dict.fromkeys(paths):
-            if not path.is_file():
-                continue
-            try:
-                digests[path.name] = sha256(path)
-            except OSError:
-                continue
-        return digests
-
-    def declared_skill_paths(self) -> tuple[Path, ...]:
-        """Return campaign skill files, deduplicated.
-
-        Returns:
-          paths: The skill files, in declaration order.
-
-        """
-        paths: list[Path] = []
-        for campaign in self.campaigns.values():
-            paths.extend(campaign.skills)
-        return tuple(dict.fromkeys(paths))
-
-    def compute_skill_digests(self) -> dict[str, str]:
-        """Hash the declared skills that exist, without loading them into the prompt.
-
-        Returns:
-          digests: Each skill's SHA-256 digest, by path.
-
-        """
-        return {
-            str(path): sha256(path)
-            for path in self.declared_skill_paths()
-            if path.is_file()
-        }
+        """Compose the ordered prompt sources and hash them."""
+        return render_evaluation_prompt(self.prompt, self.campaigns)
 
     def prepare_plan(
         self,
@@ -341,55 +283,23 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         native_revisions: Mapping[str, str] | None = None,
         output_dir: Path | None = None,
     ) -> ExecutionPlan:
-        """Build the plan shared by the lifecycle, integrations, and executor.
-
-        Args:
-          run_id: The run.
-          native_revisions: The pinned native checkouts' revisions.
-          output_dir: Directory for this run's plan outputs.
-
-        Returns:
-          plan: The rendered prompt, digests, environments, and limits; each
-            integration may add session variables.
-
-        """
-        rendered_prompt, prompt_sources, prompt_sha256 = self.render_prompt()
-        try:
-            launcher_env = self.runtime.local_launcher_environment()
-        except ValueError:
-            launcher_env = dict(self.runtime.launcher_environment)
-        plan = ExecutionPlan(
+        """Build the plan shared by the lifecycle, integrations, and executor."""
+        return build_plan(
+            name=self.name,
             campaigns=self.campaigns,
+            prompt=self.prompt,
+            inputs=self.config.inputs,
+            runtime=self.runtime,
+            budget=self.budget,
+            integrations=self.integrations,
+            target=self.target,
+            evaluation_output_dir=self.output_dir,
             run_id=run_id,
-            output_dir=(output_dir or self.output_dir or Path(".runs"))
-            / self.name
-            / self.name
-            / run_id,
-            rendered_prompt=rendered_prompt,
-            prompt_sources=prompt_sources,
-            prompt_sha256=prompt_sha256,
-            skill_sources=tuple(str(path) for path in self.declared_skill_paths()),
-            skill_digests=self.compute_skill_digests(),
-            launcher_env=launcher_env,
-            session_env=dict(self.runtime.knowop.session_environment),
-            timeout_seconds=self.budget.session_limit(),
-            native_revisions=dict(native_revisions or {}),
-            native_runtimes=dict(self.runtime.native_runtimes),
-            selected_target=self.selected_target,
-            input_digests=self.compute_input_digests(),
-            candidate=self.candidate,
-            integrations={
-                integration.name: dict(integration.settings)
-                for integration in self.integrations
-            },
+            native_revisions=native_revisions,
+            output_dir=output_dir,
             base_config_sha256=self.base_config_sha256,
             resolved_config_sha256=self.resolved_config_sha256,
         )
-        session_env = dict(plan.session_env)
-        for integration in self.integrations:
-            if integration.session_env_builder is not None:
-                session_env.update(integration.session_env_builder(plan))
-        return replace(plan, session_env=session_env)
 
     @classmethod
     def validate(
@@ -467,49 +377,22 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
                     **collected_artifacts,
                 },
             )
-        receipt = self.collector.collect(
-            self,
-            execution=execution,
-            run_id=resolved_run_id,
-        ).to_receipt(
-            campaign_id=(
-                self.primary_campaign.name if self.primary_campaign else self.name
-            ),
-            evaluation_id=self.name,
-            run_id=resolved_run_id,
-        )
-        provenance: dict[str, PlainTree] = {
-            **receipt.provenance,
-            "base_config_sha256": plan.base_config_sha256,
-            "resolved_config_sha256": plan.resolved_config_sha256,
-        }
-        if plan.prompt_sources:
-            provenance["prompt_sources"] = list(plan.prompt_sources)
-        if plan.prompt_sha256 is not None:
-            provenance["prompt_sha256"] = plan.prompt_sha256
-        if plan.skill_sources:
-            provenance["skill_sources"] = list(plan.skill_sources)
-        if plan.skill_digests:
-            provenance["skill_digests"] = dict(plan.skill_digests)
-        if (
-            self.sagent.model_provider is not None
-            and self.sagent.model_provider != ""
-            and self.sagent.model is not None
-            and self.sagent.model != ""
-        ):
-            provenance["sagent_model"] = (
-                f"{self.sagent.model_provider}/{self.sagent.model}"
+        collected = (
+            execution
+            if self.collector is None
+            else self.collector.collect(
+                self,
+                execution=execution,
+                run_id=resolved_run_id,
             )
-        final_receipt = replace(
-            receipt,
-            native_revisions={**plan.native_revisions, **receipt.native_revisions},
-            input_digests={**plan.input_digests, **receipt.input_digests},
-            provenance=provenance,
         )
-        if effective_output_dir is not None:
-            effective_output_dir.mkdir(parents=True, exist_ok=True)
-            final_receipt.write(effective_output_dir / f"{resolved_run_id}.json")
-        return final_receipt
+        return _finalize_receipt(
+            self,
+            plan,
+            collected,
+            run_id=resolved_run_id,
+            output_dir=effective_output_dir,
+        )
 
     def _execute_declared(self, plan: ExecutionPlan) -> ExecutionResult:
         """Run the Sagent session and benchmarks declared on this evaluation."""
@@ -528,7 +411,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
                     "eval must compose at least one campaign or benchmark",
                 )
             return session_result
-        candidate = dict(self.candidate)
+        candidate: dict[str, PlainTree] = {}
         if session_result is not None:
             candidate["candidate_manifest"] = CandidateManifest.from_execution(
                 evaluation_id=self.name,
@@ -580,98 +463,9 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         return BenchmarkRunExecutor.Config().make()
 
 
-class EvaluationRunner:
-    """Execute complete evaluations and aggregate their independent receipts.
-
-    A/B comparison is represented by ordinary experiment comparison: callers
-    provide one complete config per evaluation. This runner only sequences
-    those configs and repetitions; it does not synthesize hidden arms.
-    """
-
-    @classmethod
-    def run(
-        cls,
-        configs: Sequence[Evaluation.Config],
-        *,
-        run_id_prefix: str = "evaluation",
-        repetitions: int = 1,
-        output_dir: Path | None = None,
-    ) -> EvaluationRun:
-        """Execute each complete config and return one aggregate result.
-
-        Args:
-          configs: Complete evaluation configs to run.
-          run_id_prefix: Prefix for each child run id.
-          repetitions: How many times to run each config.
-          output_dir: Directory for receipts; omitted writes nothing.
-
-        Returns:
-          result: The aggregate orchestration record.
-
-        """
-        if repetitions < 1:
-            raise ValueError(
-                "repetitions must be positive",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
-            )
-        resolved = tuple(config.finalized() for config in configs)
-        names = tuple(config.name for config in resolved)
-        if len(set(names)) != len(names):
-            raise ValueError(
-                "evaluation names must be unique",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
-            )
-        executions: list[EvaluationExecution] = []
-        for config in resolved:
-            evaluation = Evaluation(config, output_dir=output_dir)
-            for repetition in range(1, repetitions + 1):
-                child_run_id = f"{run_id_prefix}-{evaluation.name}-r{repetition}"
-                receipt_ref = (
-                    str(output_dir / f"{child_run_id}.json")
-                    if output_dir is not None
-                    else None
-                )
-                try:
-                    receipt = evaluation.run(run_id=child_run_id)
-                except Exception as error:  # noqa: BLE001 -- Preserve partial batch state.
-                    executions.append(
-                        EvaluationExecution(
-                            evaluation_run_id=run_id_prefix,
-                            run_id=child_run_id,
-                            evaluation=evaluation.name,
-                            repetition=repetition,
-                            status="failed",
-                            receipt_ref=receipt_ref,
-                            failure_reason=str(error),
-                        ),
-                    )
-                else:
-                    executions.append(
-                        EvaluationExecution(
-                            evaluation_run_id=run_id_prefix,
-                            run_id=child_run_id,
-                            evaluation=evaluation.name,
-                            repetition=repetition,
-                            status=receipt.status,
-                            receipt=receipt,
-                            receipt_ref=receipt_ref,
-                            failure_reason=receipt.failure_reason,
-                        ),
-                    )
-        result = EvaluationRun(
-            evaluation=run_id_prefix,
-            run_id=run_id_prefix,
-            status=aggregate_status(executions),
-            executions=tuple(executions),
-        )
-        if output_dir is not None:
-            output_dir.mkdir(parents=True, exist_ok=True)
-            result.write(output_dir / f"{run_id_prefix}.evaluation.json")
-        return result
-
-
 __all__ = [
+    "Collector",
     "Evaluation",
-    "EvaluationRunner",
-    "NoOpExecutor",
-    "PassthroughCollector",
+    "Executor",
     "config_digest",
 ]

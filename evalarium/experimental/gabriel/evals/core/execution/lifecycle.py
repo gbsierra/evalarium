@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import inspect
 
 from treekle import PlainTree, from_plain
-
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.capabilities import (
-    LIFECYCLE_PHASES,
-)
 
 
 if TYPE_CHECKING:
@@ -18,6 +14,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from evalarium.experimental.gabriel.lib.records import PlainRecord
+
+
+LIFECYCLE_PHASES: Final = (
+    "preflight",
+    "prepare",
+    "restore",
+    "inspect",
+    "collect_artifacts",
+)
 
 
 def run_target_phases(  # pragma: no cover -- live campaign lifecycle boundary.
@@ -73,4 +78,4 @@ def run_target_phases(  # pragma: no cover -- live campaign lifecycle boundary.
     return evidence
 
 
-__all__ = ["run_target_phases"]
+__all__ = ["LIFECYCLE_PHASES", "run_target_phases"]

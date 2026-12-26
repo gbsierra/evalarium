@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from treekle import PlainTree
 
-from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import RunReceipt
+from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.lib.records import PlainRecord
 
 

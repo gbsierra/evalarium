@@ -12,7 +12,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from treekle import PlainTree, from_plain, to_plain
+from treekle import PlainTree
+
+from evalarium.experimental.gabriel.lib.records import plain_dict
 
 
 if TYPE_CHECKING:
@@ -24,24 +26,6 @@ if TYPE_CHECKING:
 
 type Record = Mapping[str, PlainTree]
 """A JSON-shaped record: metrics, artifacts, traces, usage, provenance."""
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ProvenanceRecord:
-    """Machine-readable identity of the code, inputs, and runtime used."""
-
-    sources: Record = field(default_factory=dict[str, PlainTree])
-    inputs: Record = field(default_factory=dict[str, PlainTree])
-    runtime: Record = field(default_factory=dict[str, PlainTree])
-
-    def as_dict(self) -> dict[str, PlainTree]:
-        """Serialize this record to a JSON-safe dictionary.
-
-        Returns:
-          payload: Its non-empty sections by name.
-
-        """
-        return from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -105,7 +89,7 @@ class CaseEvaluationResult:
           payload: Its schema, then its non-default fields by name.
 
         """
-        payload = from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
+        payload = plain_dict(self)
         return {"schema": "rekursiv.case_evaluation_result.v1", **payload}
 
 
@@ -257,6 +241,5 @@ __all__ = [
     "CaseEvaluationResult",
     "PanelEvaluator",
     "PanelExecutor",
-    "ProvenanceRecord",
     "Record",
 ]

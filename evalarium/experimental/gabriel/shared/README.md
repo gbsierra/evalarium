@@ -5,9 +5,10 @@ This directory holds pieces reused by more than one campaign or evaluation.
 ## Prompts
 
 `prompts/definition/` contains the generic `Prompt` and `PromptBlock` types.
-`prompts/` also contains the renderer, shared profiles, and markdown blocks
-reused across campaigns and evaluations. Campaign and evaluation catalogs
-still own their own wording.
+`prompts/` also contains the renderer and markdown blocks reused across
+campaigns and evaluations. Campaign and evaluation catalogs still own their
+own wording. A prompt block is usually a named markdown path.
+`PromptBlock` is used when a block needs a non-default separator.
 
 ## Runtime
 
@@ -39,5 +40,5 @@ Evalarium library skills live at the repository root:
 
 `NATIVE_SKILLS.md` is a catalog of native repository skills. It is documentation, not
 a runtime `SKILL.md` supplied to a campaign. Native skills remain owned by
-Sagent, KnowOp, PriML, Trackinizer, or Evalarium. Campaign procedure skills
-stay under each campaign's `skills/` directory.
+Sagent, KnowOp, PriML, Trackinizer, or Evalarium. Live campaigns currently
+ship no campaign `SKILL.md`; recording uses `evalarium-record`.

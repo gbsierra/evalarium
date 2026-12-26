@@ -16,14 +16,12 @@ from evalarium.experimental.gabriel.benchmarks.core.execution import (
     CaseEvaluationResult,
     ManifestCaseProvider,
     PanelReport,
-    ProvenanceRecord,
     build_benchmark_report,
     run_benchmark,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest import (
     BenchmarkCase,
     BenchmarkCategory,
-    BenchmarkSplit,
     CaseManifest,
     CaseSource,
     MetricDefinition,
@@ -36,13 +34,8 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest import (
     load_benchmark,
     load_benchmark_from_config,
     load_case_manifest,
-    load_category_manifest,
-    load_panel_manifest,
-    load_panel_recipe,
     load_provenance_manifest,
-    load_split_manifest,
 )
-from evalarium.experimental.gabriel.benchmarks.core.paths import resolve_data_root
 
 
 __all__ = [
@@ -57,7 +50,6 @@ __all__ = [
     "BenchmarkExecutor",
     "BenchmarkReport",
     "BenchmarkRun",
-    "BenchmarkSplit",
     "CaseEvaluationResult",
     "CaseManifest",
     "CaseSource",
@@ -68,7 +60,6 @@ __all__ = [
     "PanelRecipe",
     "PanelReport",
     "ProvenanceEntry",
-    "ProvenanceRecord",
     "ResolvedBenchmark",
     "SubstrateReference",
     "SuiteDefinition",
@@ -76,11 +67,6 @@ __all__ = [
     "load_benchmark",
     "load_benchmark_from_config",
     "load_case_manifest",
-    "load_category_manifest",
-    "load_panel_manifest",
-    "load_panel_recipe",
     "load_provenance_manifest",
-    "load_split_manifest",
-    "resolve_data_root",
     "run_benchmark",
 ]

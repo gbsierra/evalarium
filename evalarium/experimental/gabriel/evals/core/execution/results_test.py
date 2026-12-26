@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import RunReceipt
-from evalarium.experimental.gabriel.campaigns.core.execution.runtime.results import (
+from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
+from evalarium.experimental.gabriel.evals.core.execution.results import (
     ExecutionResult,
     normalize_execution_result,
 )

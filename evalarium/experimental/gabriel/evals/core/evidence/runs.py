@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from treekle import from_plain
 
-from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import RunReceipt
+from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.lib.files import write_json
 
 

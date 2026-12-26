@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import math
 
 from evalarium.experimental.gabriel.lib.files import write_json
+from evalarium.experimental.gabriel.lib.records import plain_dict
 
 
 if TYPE_CHECKING:
@@ -16,18 +17,9 @@ if TYPE_CHECKING:
 
     from treekle import PlainTree
 
-    from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import (
+    from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
         RunReceipt,
     )
-
-
-class _Named(Protocol):
-    """Anything with a stable evaluation name."""
-
-    @property
-    def name(self) -> str:
-        """The name."""
-        ...
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -58,24 +50,21 @@ class EvaluationComparison:
             direction, completeness, and config hashes.
 
         """
+        payload = plain_dict(self)
         return {
             # The wire schema predates eval core owning it.
             "schema": "rekursiv.eval_report.v1",
-            "evaluation": self.evaluation,
-            "rows": [list(row) for row in self.rows],
+            **payload,
             "winner": self.winner,
-            "higher_is_better": self.higher_is_better,
-            "complete": self.complete,
-            "config_hashes": [list(pair) for pair in self.config_hashes],
         }
 
 
 def build_comparison(
-    definition: Iterable[_Named],
     receipts: Iterable[RunReceipt],
     *,
     metric: str,
     higher_is_better: bool,
+    evaluations: Iterable[str] = (),
     require_all_evaluations: bool = False,
 ) -> EvaluationComparison:
     """Aggregate one scalar metric and optionally verify evaluation coverage.
@@ -85,10 +74,12 @@ def build_comparison(
     multiple metrics or require a different analysis altogether.
 
     Args:
-      definition: Complete evaluation definitions being compared.
-      receipts: Its run receipts.
+      receipts: Run receipts to compare. Each receipt's ``eval_id`` is the
+        evaluation name.
       metric: The numeric metric to aggregate.
       higher_is_better: Whether larger values win for this analysis.
+      evaluations: Evaluation names that must appear. Empty uses the names
+        present on the receipts.
       require_all_evaluations: Whether to refuse an incomplete comparison.
 
     Returns:
@@ -101,10 +92,7 @@ def build_comparison(
 
     """
     grouped: dict[str, list[float]] = {}
-    definitions = tuple(definition)
-    if not definitions:
-        raise ValueError("comparison requires at least one evaluation")
-    expected = {item.name for item in definitions}
+    named = tuple(evaluations)
     seen: set[str] = set()
     hashes: dict[str, set[str]] = {}
     for receipt in receipts:
@@ -122,7 +110,10 @@ def build_comparison(
             and math.isfinite(value)
         ):
             grouped.setdefault(receipt.eval_id, []).append(float(value))
-    complete = seen == expected if expected else True
+    expected = set(named) if named else seen
+    if not expected:
+        raise ValueError("comparison requires at least one evaluation")
+    complete = seen == expected if named else True
     missing_metrics = sorted(expected - set(grouped))
     if require_all_evaluations:
         # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
@@ -133,8 +124,7 @@ def build_comparison(
             )
         if missing_metrics:
             raise ValueError(
-                "evaluations missing metric: "
-                + ", ".join(missing_metrics),
+                "evaluations missing metric: " + ", ".join(missing_metrics),
             )
         inconsistent = sorted(
             name for name, values in hashes.items() if len(values) > 1

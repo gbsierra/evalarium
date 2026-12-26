@@ -1,33 +1,18 @@
-"""Load declarative benchmark, category, panel, case, and provenance manifests.
-
-Each manifest shape is a private ``_*Spec`` dataclass read with treekle's
-``from_plain``: an unknown key or a wrongly typed value raises ``ReadError`` (a
-``ValueError``) naming its location, so no loader narrows by hand.
-"""
-# pyright: reportAny=false, reportExplicitAny=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownVariableType=false
+"""Load factual benchmark manifests into the resolved model types."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
-from treekle import ABSENT, Absent, MutablePlainTree, PlainTree, from_plain, json_loads
+from treekle import PlainTree, from_plain, json_loads
 
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
-    BenchmarkCase,
-    BenchmarkCategory,
-    BenchmarkSplit,
     CaseManifest,
-    CaseSource,
-    MetricDefinition,
     PanelDefinition,
-    PanelRecipe,
     ProvenanceEntry,
     ResolvedBenchmark,
-    SubstrateReference,
-    SuiteDefinition,
 )
 
 
@@ -38,153 +23,32 @@ if TYPE_CHECKING:
 
 
 type Manifest = Mapping[str, PlainTree]
-"""A manifest's root mapping, as JSON text or a ``facts.json`` section holds it."""
+"""A JSON manifest root."""
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _CaseSpec:
-    case_id: str | None = None
-    id: str | None = None
-    split: str = "development"
-    input: str | None = None
-    input_ref: str | None = None
-    metadata: dict[str, PlainTree] = field(default_factory=dict[str, PlainTree])
-    substrate_refs: tuple[str, ...] = ()
-    provenance_refs: tuple[str, ...] = ()
-
-
-def manifest_exists(path: Path) -> bool:
-    """Return whether a manifest exists directly or in a consolidated facts file.
+def load_benchmark(path: Path) -> ResolvedBenchmark:
+    """Load a factual benchmark from ``facts.json``.
 
     Args:
-      path: Manifest path, real or virtual (a ``facts.json`` section).
+      path: Benchmark facts path.
 
     Returns:
-      exists: Whether ``read_manifest`` can read it.
-
-    """
-    return path.is_file() or _lookup_in_facts(path) is not None
-
-
-def read_manifest(path: Path) -> tuple[Path, Manifest]:
-    """Read a JSON manifest or a virtual manifest stored in ``facts.json``.
-
-    Args:
-      path: Manifest path, real or virtual.
-
-    Returns:
-      resolved: The resolved path.
-      manifest: The manifest's root mapping.
-
-    Raises:
-      FileNotFoundError: If neither a file nor a ``facts.json`` section holds it.
-      TypeError: If the manifest root is not a mapping.
-      ValueError: If a real file is not JSON.
+      benchmark: The resolved topic, with panels taken from its categories
+        when categories are present.
 
     """
     path = path.expanduser().resolve()
-    if path.is_file():
-        if path.suffix.lower() != ".json":
-            raise ValueError(f"unsupported non-JSON manifest (PyYAML removed): {path}")
-        value = json_loads(path.read_bytes())
-        if isinstance(value, dict) and path.name == "facts.json":
-            benchmark = value.get("benchmark")
-            if isinstance(benchmark, dict):
-                value = benchmark
-    else:
-        found = _lookup_in_facts(path)
-        if found is None:
-            raise FileNotFoundError(path)
-        value = found
-    if not isinstance(value, dict):
-        raise TypeError(f"manifest root must be a mapping: {path}")
-    return path, value
+    payload = _prepare_benchmark(_read_mapping(path), path)
+    benchmark = from_plain(payload, ResolvedBenchmark)
+    _validate_benchmark(benchmark)
+    return benchmark
 
 
-def load_benchmark(
-    path: Path,
-) -> ResolvedBenchmark:  # pragma: no cover -- manifest/file-loading boundary.
-    """Load a ``rekursiv.benchmark.v1`` manifest.
-
-    The resolved benchmark is interpreted through the canonical
-    ``Repo -> Topic -> Category -> Panel -> Case`` hierarchy. Flat task lists
-    are not accepted as benchmark definitions.
-
-    Args:
-      path: Benchmark manifest path.
-
-    Returns:
-      benchmark: The benchmark, its panels inline or from category manifests.
-
-    Raises:
-      ValueError: If the schema is not ``rekursiv.benchmark.v1``.
-
-    """
-    path, data = read_manifest(path)
-    normalized = dict(data)
-    if "schema" not in normalized and "version" in normalized:
-        normalized["schema"] = "rekursiv.benchmark.v1"
-    if "version" in normalized and not isinstance(normalized["version"], str):
-        normalized["version"] = str(normalized["version"])
-    unknown = sorted(set(normalized) - set(_BenchmarkSpec.__dataclass_fields__))
-    if unknown:
-        raise ValueError("unknown benchmark fields: " + ", ".join(unknown))
-    spec = from_plain(normalized, _BenchmarkSpec)
-    if spec.schema != "rekursiv.benchmark.v1":
-        raise ValueError(f"unsupported benchmark schema {spec.schema!r}: {path}")
-    inline_panels = tuple(_panel_from_data(item, path) for item in spec.panels)
-    categories = tuple(_category_from_data(item, path) for item in spec.categories)
-    if inline_panels and any(category.panels for category in categories):
-        raise ValueError(
-            "benchmark manifest must use either inline panels or categories, not both",
-        )
-    declared: dict[str, PlainTree | Absent] = {
-        "source_lock": spec.source_lock,
-        "source_manifest": spec.source_manifest,
-        "source_manifests": spec.source_manifests,
-        "provenance_manifest": spec.provenance_manifest,
-        "generated_output": spec.generated_output,
-        "smoke": spec.smoke,
-    }
-    metadata = {
-        key: value for key, value in declared.items() if not isinstance(value, Absent)
-    }
-    provenance = (
-        load_provenance_manifest(
-            (path.parent / str(spec.provenance_manifest)).resolve(),
-        )
-        if spec.provenance_manifest
-        else ()
-    )
-    return ResolvedBenchmark(
-        name=spec.name,
-        objective=spec.objective,
-        repo=spec.repo,
-        topic=spec.topic,
-        aggregation=spec.aggregation,
-        source_locks=spec.source_locks,
-        version=spec.version,
-        status=spec.status,
-        runner=spec.runner,
-        acquisition=spec.acquisition,
-        metadata=metadata,
-        panels=inline_panels
-        or tuple(panel for category in categories for panel in category.panels),
-        suites=_suites_from_data(spec.suites),
-        categories=categories,
-        provenance=provenance,
-    )
-
-
-def load_benchmark_from_config(
-    topic: Benchmark,
-) -> ResolvedBenchmark:  # pragma: no cover -- manifest/file-loading boundary.
+def load_benchmark_from_config(topic: Benchmark) -> ResolvedBenchmark:
     """Resolve a Configgle benchmark recipe against its factual manifest.
 
-    Configgle owns adapter bindings. Identity, categories, panels, suites,
-    provenance, and acquisition remain treekle-loaded facts. The returned
-    ``ResolvedBenchmark`` is the execution-ready resolved model; it is not
-    another Configgle authoring object.
+    Configgle owns adapter bindings. Identity, categories, panels, and
+    provenance remain Treekle-loaded facts.
 
     Args:
       topic: The Configgle topic to materialize.
@@ -211,142 +75,8 @@ def load_benchmark_from_config(
     return definition
 
 
-def load_provenance_manifest(path: Path) -> tuple[ProvenanceEntry, ...]:
-    """Load a ``rekursiv.provenance.v1`` manifest.
-
-    Args:
-      path: Provenance manifest path.
-
-    Returns:
-      entries: Its entries; a mapping keys each entry by its ``id``.
-
-    Raises:
-      ValueError: If the schema is not ``rekursiv.provenance.v1``.
-
-    """
-    path, data = read_manifest(path)
-    normalized = {key: value for key, value in data.items() if key != "name"}
-    normalized.setdefault("schema", "rekursiv.provenance.v1")
-    spec = from_plain(normalized, _ProvenanceSpec)
-    if spec.schema != "rekursiv.provenance.v1":
-        raise ValueError(f"unsupported provenance schema {spec.schema!r}: {path}")
-    raw = (
-        tuple({**value, "id": entry_id} for entry_id, value in spec.entries.items())
-        if isinstance(spec.entries, dict)
-        else spec.entries
-    )
-    return tuple(ProvenanceEntry(**cast(dict[str, Any], value)) for value in raw)
-
-
-def load_panel_recipe(path: Path) -> PanelRecipe:
-    """Load a ``rekursiv.panel_recipe.v1`` manifest.
-
-    Args:
-      path: Recipe manifest path.
-
-    Returns:
-      recipe: The panel's materialization recipe.
-
-    Raises:
-      ValueError: If the schema is not ``rekursiv.panel_recipe.v1``.
-
-    """
-    path, data = read_manifest(path)
-    spec = from_plain(data, _RecipeSpec)
-    if spec.schema != "rekursiv.panel_recipe.v1":
-        raise ValueError(f"unsupported panel recipe schema {spec.schema!r}: {path}")
-    return PanelRecipe(
-        name=spec.name,
-        inputs=spec.inputs,
-        steps=spec.steps,
-        output=spec.output,
-    )
-
-
-def load_panel_manifest(path: Path, *, category: str | None = None) -> PanelDefinition:
-    """Load a ``rekursiv.benchmark_panel.v1`` manifest.
-
-    Args:
-      path: Panel manifest path.
-      category: Category to file the panel under; the manifest's own otherwise.
-
-    Returns:
-      panel: The panel, remembering the manifest it came from.
-
-    Raises:
-      ValueError: If the schema is not ``rekursiv.benchmark_panel.v1``.
-
-    """
-    path, data = read_manifest(path)
-    schema = data.get("schema")
-    if schema != "rekursiv.benchmark_panel.v1":
-        raise ValueError(f"unsupported panel schema {schema!r}: {path}")
-    return _panel_from_data(data, path, category=category)
-
-
-def load_category_manifest(path: Path) -> BenchmarkCategory:
-    """Load a ``rekursiv.benchmark_category.v1`` manifest.
-
-    Args:
-      path: Category manifest path.
-
-    Returns:
-      category: The category with its panel manifests loaded.
-
-    Raises:
-      ValueError: If the schema is not ``rekursiv.benchmark_category.v1``.
-      FileNotFoundError: If a listed panel manifest does not exist.
-
-    """
-    path, data = read_manifest(path)
-    spec = from_plain(data, _CategoryManifestSpec)
-    if spec.schema != "rekursiv.benchmark_category.v1":
-        raise ValueError(f"unsupported category schema {spec.schema!r}: {path}")
-    panels: list[PanelDefinition] = []
-    for reference in spec.panels:
-        panel_path = (path.parent / reference).resolve()
-        if not manifest_exists(panel_path):
-            raise FileNotFoundError(
-                f"category panel manifest does not exist: {reference}",
-            )
-        panels.append(load_panel_manifest(panel_path, category=spec.name))
-    metadata = dict(spec.metadata)
-    if spec.provenance_manifest:
-        metadata["provenance_manifest"] = spec.provenance_manifest
-    return BenchmarkCategory(
-        name=spec.name,
-        objective=spec.objective,
-        panels=tuple(panels),
-        provenance_refs=spec.provenance_refs,
-        metadata=metadata,
-    )
-
-
-def load_split_manifest(path: Path) -> tuple[BenchmarkSplit, ...]:
-    """Load a ``rekursiv.benchmark_splits.v1`` manifest.
-
-    Args:
-      path: Split manifest path.
-
-    Returns:
-      splits: One split per entry, named by its key.
-
-    Raises:
-      ValueError: If the schema is not ``rekursiv.benchmark_splits.v1``.
-
-    """
-    path, data = read_manifest(path)
-    spec = from_plain(data, _SplitsSpec)
-    if spec.schema != "rekursiv.benchmark_splits.v1":
-        raise ValueError(f"unsupported benchmark split schema {spec.schema!r}: {path}")
-    return tuple(
-        from_plain({**value, "name": name}, BenchmarkSplit)
-        for name, value in spec.splits.items()
-    )
-
-
 def load_case_manifest(path: Path) -> CaseManifest:
-    """Load a ``rekursiv.case_manifest.v1`` manifest.
+    """Load a case manifest.
 
     Args:
       path: Case manifest path.
@@ -354,206 +84,161 @@ def load_case_manifest(path: Path) -> CaseManifest:
     Returns:
       manifest: The case sources and their declared denominators.
 
-    Raises:
-      ValueError: If the schema is not ``rekursiv.case_manifest.v1``.
+    """
+    manifest = from_plain(_without_schema(_read_mapping(path)), CaseManifest)
+    for source in manifest.sources:
+        source.__post_init__()
+    manifest.__post_init__()
+    return manifest
+
+
+def load_provenance_manifest(path: Path) -> tuple[ProvenanceEntry, ...]:
+    """Load provenance entries from a facts file or a provenance list.
+
+    Args:
+      path: ``facts.json`` or a JSON provenance document.
+
+    Returns:
+      entries: The declared provenance records.
 
     """
-    path, data = read_manifest(path)
-    spec = from_plain(data, _CaseManifestSpec)
-    if spec.schema != "rekursiv.case_manifest.v1":
-        raise ValueError(f"unsupported case manifest schema {spec.schema!r}: {path}")
-    return CaseManifest(
-        name=spec.name,
-        benchmark=spec.benchmark,
-        revision=spec.revision,
-        sources=spec.sources,
-        granularity=spec.granularity,
-        provenance_refs=spec.provenance_refs,
-    )
+    data = _without_schema(_read_mapping(path))
+    raw = data.get("provenance", data.get("entries", ()))
+    entries = from_plain(raw, tuple[ProvenanceEntry, ...])
+    for entry in entries:
+        entry.__post_init__()
+    return entries
 
 
-def _panel_from_data(
-    value: Manifest,
+def _read_mapping(path: Path) -> dict[str, PlainTree]:
+    path = path.expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    if path.suffix.lower() != ".json":
+        raise ValueError(f"unsupported non-JSON manifest: {path}")
+    value = json_loads(path.read_bytes())
+    if not isinstance(value, dict):
+        raise TypeError(f"manifest root must be a mapping: {path}")
+    return from_plain(value, dict[str, PlainTree])
+
+
+def _prepare_benchmark(data: Manifest, path: Path) -> dict[str, PlainTree]:
+    payload = _without_schema(data)
+    categories = [
+        _prepare_category(item, path)
+        for item in _mapping_list(payload.get("categories", ()))
+    ]
+    if categories:
+        payload["categories"] = categories
+        payload["panels"] = [
+            panel
+            for category in categories
+            for panel in _mapping_list(category.get("panels", ()))
+        ]
+    else:
+        payload["panels"] = [
+            _prepare_panel(item, str(item.get("category", "")), path)
+            for item in _mapping_list(payload.get("panels", ()))
+        ]
+    return payload
+
+
+def _prepare_category(value: PlainTree, path: Path) -> dict[str, PlainTree]:
+    if not isinstance(value, dict):
+        raise TypeError("benchmark category must be a mapping")
+    category = _without_schema(value)
+    name = category.get("name", "")
+    category["panels"] = [
+        _prepare_panel(item, str(name), path)
+        for item in _mapping_list(category.get("panels", ()))
+    ]
+    return category
+
+
+def _prepare_panel(
+    value: PlainTree,
+    category: str,
     path: Path,
-    *,
-    category: str | None = None,
-) -> PanelDefinition:
-    if "manifest" in value:
-        reference = from_plain(value, _ReferenceSpec)
-        manifest = (path.parent / reference.manifest).resolve()
-        if not manifest_exists(manifest):
-            raise FileNotFoundError(
-                f"benchmark panel manifest does not exist: {manifest}",
-            )
-        return load_panel_manifest(manifest, category=category)
-    spec = from_plain(value, _PanelSpec)
-    substrates = spec.substrates or (
-        () if spec.substrate is None else (spec.substrate,)
-    )
-    recipe = (
-        load_panel_recipe((path.parent / spec.recipe).resolve())
-        if isinstance(spec.recipe, str)
-        else spec.recipe
-    )
-    return PanelDefinition(
-        name=spec.name,
-        objective=spec.objective,
-        substrate=spec.substrate,
-        cases=tuple(_case_from_spec(item, spec.name, path) for item in spec.cases),
-        case_manifests=spec.case_manifests,
-        executor=spec.executor,
-        evaluator=spec.evaluator,
-        acquisition=spec.acquisition,
-        metrics=tuple(
-            MetricDefinition(name=item) if isinstance(item, str) else item
-            for item in spec.metrics
-        ),
-        suites=_suites_from_data(spec.suites),
-        resource_limits=spec.resource_limits,
-        metadata=spec.metadata,
-        substrates=substrates,
-        recipe=recipe,
-        provenance_refs=spec.provenance_refs,
-        category=category if category is not None else spec.category,
-        selection=spec.selection,
-        manifest_path=path,
-    )
+) -> dict[str, PlainTree]:
+    if not isinstance(value, dict):
+        raise TypeError("benchmark panel must be a mapping")
+    panel = _without_schema(value)
+    if category and not panel.get("category"):
+        panel["category"] = category
+    panel_name = str(panel.get("name", ""))
+    panel["cases"] = [
+        _prepare_case(item, panel_name) for item in _case_list(panel.get("cases", ()))
+    ]
+    panel["manifest_path"] = str(path)
+    return panel
 
 
-def _category_from_data(value: Manifest, path: Path) -> BenchmarkCategory:
-    if "manifest" in value:
-        reference = from_plain(value, _ReferenceSpec)
-        manifest = (path.parent / reference.manifest).resolve()
-        if not manifest_exists(manifest):
-            raise FileNotFoundError(
-                f"benchmark category manifest does not exist: {manifest}",
-            )
-        return load_category_manifest(manifest)
-    spec = from_plain(value, _CategorySpec)
-    return BenchmarkCategory(
-        name=spec.name,
-        objective=spec.objective,
-        panels=tuple(
-            _panel_from_data(item, path, category=spec.name) for item in spec.panels
-        ),
-        provenance_refs=spec.provenance_refs,
-        metadata=spec.metadata,
-    )
-
-
-def _case_from_spec(value: str | _CaseSpec, panel: str, path: Path) -> BenchmarkCase:
+def _prepare_case(value: PlainTree, panel: str) -> dict[str, PlainTree]:
     if isinstance(value, str):
-        return BenchmarkCase(case_id=value, panel=panel)
-    case_id = value.case_id if value.case_id is not None else value.id
-    if case_id is None or not case_id.strip():
-        raise ValueError(f"benchmark case requires a non-empty case_id: {path}")
-    return BenchmarkCase(
-        case_id=case_id,
-        panel=panel,
-        split=value.split,
-        input_ref=value.input_ref if value.input_ref is not None else value.input,
-        metadata=value.metadata,
-        substrate_refs=value.substrate_refs,
-        provenance_refs=value.provenance_refs,
-    )
+        return {"case_id": value, "panel": panel}
+    if not isinstance(value, dict):
+        raise TypeError("benchmark case must be a mapping or a case id")
+    case = _without_schema(value)
+    if not case.get("panel"):
+        case["panel"] = panel
+    return case
 
 
-# A suite list holds full entries. A mapping keys each by name, and its value is
-# either the entry's other fields or, as shorthand, its case list.
-def _suites_from_data(
-    value: Mapping[str, PlainTree] | tuple[Mapping[str, PlainTree], ...],
-) -> tuple[SuiteDefinition, ...]:
-    """Return the suites a benchmark or panel manifest declares."""
-    entries = (
-        tuple(
-            {**item, "name": name}
-            if isinstance(item, dict)
-            else {"name": name, "cases": item}
-            for name, item in value.items()
-        )
-        if isinstance(value, Mapping)
-        else value
-    )
-    return tuple(
-        SuiteDefinition(
-            name=spec.name,
-            tier=spec.tier,
-            panels=spec.panels,
-            cases=spec.cases,
-            protected=spec.protected,
-        )
-        for spec in (from_plain(entry, _SuiteSpec) for entry in entries)
-    )
+def _validate_benchmark(benchmark: ResolvedBenchmark) -> None:
+    for entry in benchmark.provenance:
+        entry.__post_init__()
+    for category in benchmark.categories:
+        for panel in category.panels:
+            _validate_panel(panel)
+        category.__post_init__()
+    for panel in benchmark.panels:
+        _validate_panel(panel)
+    for suite in benchmark.suites:
+        suite.__post_init__()
+    if benchmark.scorer is not None:
+        benchmark.scorer.__post_init__()
+    benchmark.__post_init__()
 
 
-def _lookup_in_facts(path: Path) -> Manifest | None:
-    """Resolve a consolidated manifest path from the nearest ``facts.json``."""
-    for parent in (path.parent, *path.parents):
-        facts_path = parent / "facts.json"
-        if not facts_path.is_file():
-            continue
-        facts = json_loads(facts_path.read_bytes(), dict[str, MutablePlainTree])
-        return _facts_section(
-            facts,
-            relative=path.relative_to(parent).as_posix(),
-            path=path,
-        )
-    return None
+def _validate_panel(panel: PanelDefinition) -> None:
+    if panel.substrate is not None:
+        panel.substrate.__post_init__()
+    for substrate in panel.substrates:
+        substrate.__post_init__()
+    for case in panel.cases:
+        case.__post_init__()
+    for metric in panel.metrics:
+        metric.__post_init__()
+    if panel.recipe is not None:
+        panel.recipe.__post_init__()
+    for suite in panel.suites:
+        suite.__post_init__()
+    panel.__post_init__()
 
 
-def _facts_section(
-    facts: Mapping[str, MutablePlainTree],
-    *,
-    relative: str,
-    path: Path,
-) -> Manifest | None:
-    """Return the ``facts.json`` entry a virtual manifest path names, if any."""
-    sections = {
-        name: value
-        for name, value in facts.items()
-        if isinstance(value, dict)
-        and name
-        in {
-            "benchmark",
-            "acquisition",
-            "provenance",
-            "categories",
-            "panels",
-            "acquisitions",
-            "files",
-        }
-    }
-    if relative == "benchmark.yaml" and "benchmark" in sections:
-        return sections["benchmark"]
-    if relative == "acquisition.json":
-        root = sections.get("acquisition") or _entry(
-            sections.get("acquisitions"),
-            "_root",
-        )
-        if root is not None:
-            return root
-    if relative == "provenance.yaml" and "provenance" in sections:
-        provenance = sections["provenance"]
-        return _entry(provenance, "_root") or provenance
-    expected = {
-        "category.yaml": "categories",
-        "panel.yaml": "panels",
-        "acquisition.yaml": "acquisitions",
-        "provenance.yaml": "provenance",
-    }.get(path.name)
-    for section in ("categories", "panels", "acquisitions", "provenance", "files"):
-        mapping = sections.get(section)
-        found = _entry(mapping, relative)
-        if found is None and section == expected:
-            found = _entry(mapping, path.parent.name)
-        if found is not None:
-            return found
-    return None
+def _without_schema(data: Manifest) -> dict[str, PlainTree]:
+    return {key: value for key, value in data.items() if key != "schema"}
 
 
-def _entry(mapping: Mapping[str, MutablePlainTree] | None, key: str) -> Manifest | None:
-    value = None if mapping is None else mapping.get(key)
-    return value if isinstance(value, dict) else None
+def _mapping_list(value: PlainTree) -> tuple[dict[str, PlainTree], ...]:
+    if value in ((), [], None):
+        return ()
+    if not isinstance(value, list | tuple):
+        raise TypeError("manifest list fields must be lists")
+    items: list[dict[str, PlainTree]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise TypeError("manifest list entries must be mappings")
+        items.append(item)
+    return tuple(items)
+
+
+def _case_list(value: PlainTree) -> tuple[PlainTree, ...]:
+    if value in ((), [], None):
+        return ()
+    if not isinstance(value, list | tuple):
+        raise TypeError("panel cases must be a list")
+    return tuple(value)
 
 
 __all__ = [
@@ -561,129 +246,5 @@ __all__ = [
     "load_benchmark",
     "load_benchmark_from_config",
     "load_case_manifest",
-    "load_category_manifest",
-    "load_panel_manifest",
-    "load_panel_recipe",
     "load_provenance_manifest",
-    "load_split_manifest",
-    "manifest_exists",
-    "read_manifest",
 ]
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _BenchmarkSpec:
-    schema: str
-    name: str
-    objective: str
-    repo: str | None = None
-    topic: str | None = None
-    version: str | None = None
-    status: str | None = None
-    runner: str | None = None
-    acquisition: str | None = None
-    source_locks: dict[str, str] = field(default_factory=dict[str, str])
-    panels: tuple[dict[str, PlainTree], ...] = ()
-    categories: tuple[dict[str, PlainTree], ...] = ()
-    suites: dict[str, PlainTree] | tuple[dict[str, PlainTree], ...] = ()
-    scorer: dict[str, PlainTree] | None = None
-    aggregation: str = "mean"
-    # Kept verbatim in ``metadata`` when present; absent ones are left out.
-    source_lock: PlainTree | Absent = ABSENT
-    source_manifest: PlainTree | Absent = ABSENT
-    source_manifests: PlainTree | Absent = ABSENT
-    provenance_manifest: str | Absent = ABSENT
-    generated_output: PlainTree | Absent = ABSENT
-    smoke: PlainTree | Absent = ABSENT
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _ReferenceSpec:
-    """A ``{"manifest": path}`` entry pointing at another manifest file."""
-
-    manifest: str
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _PanelSpec:
-    name: str
-    objective: str
-    schema: str | None = None
-    category: str = ""
-    substrate: SubstrateReference | None = None
-    substrates: tuple[SubstrateReference, ...] = ()
-    cases: tuple[str | _CaseSpec, ...] = ()
-    case_manifests: tuple[str, ...] = ()
-    executor: str | None = None
-    evaluator: str | None = None
-    acquisition: str | None = None
-    recipe: str | PanelRecipe | None = None
-    provenance_refs: tuple[str, ...] = ()
-    metrics: tuple[str | MetricDefinition, ...] = ()
-    suites: dict[str, PlainTree] | tuple[dict[str, PlainTree], ...] = ()
-    resource_limits: dict[str, PlainTree] = field(default_factory=dict[str, PlainTree])
-    metadata: dict[str, PlainTree] = field(default_factory=dict[str, PlainTree])
-    selection: dict[str, PlainTree] = field(default_factory=dict[str, PlainTree])
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _CategorySpec:
-    name: str
-    objective: str
-    panels: tuple[dict[str, PlainTree], ...] = ()
-    provenance_refs: tuple[str, ...] = ()
-    metadata: dict[str, PlainTree] = field(default_factory=dict[str, PlainTree])
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _CategoryManifestSpec:
-    schema: str
-    name: str
-    objective: str
-    panels: tuple[str, ...] = ()
-    provenance_refs: tuple[str, ...] = ()
-    provenance_manifest: str = ""
-    metadata: dict[str, PlainTree] = field(default_factory=dict[str, PlainTree])
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _SuiteSpec:
-    name: str
-    tier: str | None = None
-    panels: tuple[str, ...] = ()
-    cases: tuple[str, ...] = ()
-    protected: bool = False
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _ProvenanceSpec:
-    schema: str
-    entries: tuple[dict[str, PlainTree], ...] | dict[str, dict[str, PlainTree]] = ()
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _RecipeSpec:
-    schema: str
-    name: str
-    inputs: tuple[str, ...] = ()
-    steps: tuple[str, ...] = ()
-    output: str | None = None
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _SplitsSpec:
-    schema: str
-    splits: dict[str, dict[str, PlainTree]] = field(
-        default_factory=dict[str, dict[str, PlainTree]],
-    )
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _CaseManifestSpec:
-    schema: str
-    name: str
-    benchmark: str
-    revision: str
-    sources: tuple[CaseSource, ...] = ()
-    granularity: str = "case"
-    provenance_refs: tuple[str, ...] = ()

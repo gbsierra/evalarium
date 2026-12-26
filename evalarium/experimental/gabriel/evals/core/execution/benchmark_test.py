@@ -23,10 +23,10 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
     BenchmarkCase,
     PanelDefinition,
 )
-from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
 )
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import Evaluation
 
 
 if TYPE_CHECKING:
@@ -39,10 +39,11 @@ class FakePanelExecutor:
     """Return the candidate and runtime so the handoff is observable."""
 
     class Config(Fig["FakePanelExecutor"]):
-        pass
+        fail: bool = False
+        """Raise during panel execution when true."""
 
     def __init__(self, config: Config) -> None:
-        del config
+        self.fail = config.fail
 
     def execute(
         self,
@@ -53,7 +54,7 @@ class FakePanelExecutor:
         runtime: Mapping[str, object],
     ) -> BenchmarkExecutionResult:
         del panel, case
-        if candidate.get("fail"):
+        if self.fail or candidate.get("fail"):
             raise RuntimeError("panel failed")
         return BenchmarkExecutionResult(
             status="complete",
@@ -89,7 +90,6 @@ class FakePanelEvaluator:
                     f"saw_{key}": 1.0
                     for key in (
                         "candidate_manifest",
-                        "change",
                         "extra",
                         "knob",
                         "mode",
@@ -126,44 +126,31 @@ def _write(path: Path, data: PlainTree) -> Path:
 
 def _benchmark(tmp_path: Path, name: str = "example") -> Benchmark.Config:
     """Create a real Configgle topic backed by a factual benchmark manifest."""
-    panel_path = _write(
-        tmp_path / f"{name}-panel.json",
-        {
-            "schema": "rekursiv.benchmark_panel.v1",
-            "name": "panel",
-            "objective": "measure",
-            "category": name,
-            "cases": [{"case_id": f"{name}-1"}],
-        },
-    )
-    other_path = _write(
-        tmp_path / f"{name}-other.json",
-        {
-            "schema": "rekursiv.benchmark_panel.v1",
-            "name": "other",
-            "objective": "measure",
-            "category": name,
-            "cases": [{"case_id": f"{name}-2"}],
-        },
-    )
-    category_path = _write(
-        tmp_path / f"{name}-category.json",
-        {
-            "schema": "rekursiv.benchmark_category.v1",
-            "name": name,
-            "objective": "measure",
-            "panels": [panel_path.name, other_path.name],
-        },
-    )
     facts_path = _write(
         tmp_path / f"{name}-benchmark.json",
         {
-            "schema": "rekursiv.benchmark.v1",
             "name": name,
             "objective": "measure",
             "repo": "test",
             "topic": name,
-            "categories": [{"manifest": category_path.name}],
+            "categories": [
+                {
+                    "name": name,
+                    "objective": "measure",
+                    "panels": [
+                        {
+                            "name": "panel",
+                            "objective": "measure",
+                            "cases": [{"case_id": f"{name}-1"}],
+                        },
+                        {
+                            "name": "other",
+                            "objective": "measure",
+                            "cases": [{"case_id": f"{name}-2"}],
+                        },
+                    ],
+                },
+            ],
         },
     )
 
@@ -199,13 +186,11 @@ def _evaluation(
 ) -> Evaluation:
     config = Evaluation.Config()
     config.name = "bench-eval"
-    config.objective = "measure"
     if benchmark is not None:
         config.benchmarks[benchmark_name] = benchmark
     config.benchmarks.update(benchmarks or {})
     config.executor = executor
     executor.runtime.setdefault("mode", "test")
-    config.candidate = {"change": 1}
     evaluation = config.make()
     evaluation.output_dir = tmp_path / "runs"
     return evaluation
@@ -219,11 +204,15 @@ def _executes(run: Evaluation) -> BenchmarkRunExecutor:
 def test_a_named_benchmark_runs_its_panels(tmp_path: Path) -> None:
     run = _evaluation(
         tmp_path,
-        _executor(candidate={"extra": 1}, runtime={"knob": 2}),
+        _executor(runtime={"knob": 2}),
         benchmark=_benchmark(tmp_path),
     )
 
-    result = _executes(run).execute(run, run_id="r1")
+    result = _executes(run).execute(
+        run,
+        run_id="r1",
+        candidate={"extra": 1},
+    )
 
     assert (result.status, result.run_id) == ("complete", "r1")
     assert result.metrics["example:example/panel.score"] == 0.75
@@ -237,7 +226,7 @@ def test_a_named_benchmark_runs_its_panels(tmp_path: Path) -> None:
         "expected_cases": 2,
         "observed_cases": 2,
     }
-    for key in ("change", "extra", "knob", "mode"):
+    for key in ("extra", "knob", "mode"):
         assert result.metrics[f"example:example/panel.saw_{key}"] == 1.0
 
 

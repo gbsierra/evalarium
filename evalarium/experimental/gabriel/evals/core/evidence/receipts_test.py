@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.evidence import receipts
-from evalarium.experimental.gabriel.campaigns.core.evidence.receipts import (
+from evalarium.experimental.gabriel.evals.core.evidence import receipts
+from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
     RunReceipt,
     load_receipts,
     merge_receipts,
@@ -54,14 +54,10 @@ def test_a_receipt_serializes_every_field() -> None:
         "run_id": "r1",
         "status": "complete",
         "native_revisions": {"priml": "abc"},
-        "input_digests": {},
-        "native_ids": {},
-        "artifacts": {},
         "metrics": {"score": 1.5},
-        "failure_reason": None,
         "eval_id": "eval",
-        "provenance": {},
     }
+    assert RunReceipt.from_dict(_receipt().as_dict()) == _receipt()
 
 
 def test_written_receipts_load_back(tmp_path: Path) -> None:

@@ -9,14 +9,13 @@ import pytest
 from evalarium.experimental.gabriel.benchmarks.core.manifest.models import (
     BenchmarkCase,
     BenchmarkCategory,
-    ResolvedBenchmark,
-    BenchmarkSplit,
     CaseManifest,
     CaseSource,
     MetricDefinition,
     PanelDefinition,
     PanelRecipe,
     ProvenanceEntry,
+    ResolvedBenchmark,
     ScorerReference,
     SubstrateReference,
     SuiteDefinition,
@@ -187,9 +186,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
     ),
     (lambda: SuiteDefinition(name="s", panels=(" ",)), "suite references"),
     (lambda: SuiteDefinition(name="s", cases=(" ",)), "suite references"),
-    (lambda: BenchmarkSplit(name=" "), "split name and status"),
-    (lambda: BenchmarkSplit(name="s", status=" "), "split name and status"),
-    (lambda: BenchmarkSplit(name="s", target=-1), "target must not be negative"),
     (lambda: PanelDefinition(name=" ", objective="o"), "panel name and objective"),
     (lambda: PanelDefinition(name="p", objective=" "), "panel name and objective"),
     (
@@ -422,11 +418,14 @@ def test_a_benchmark_whose_references_all_resolve_builds() -> None:
     )
 
     assert [p.identity for p in benchmark.panels] == ["c/p", "q"]
-    assert ResolvedBenchmark(
-        name="b",
-        objective="o",
-        panels=(PanelDefinition(name="p", objective="o"),),
-    ).repo is None
+    assert (
+        ResolvedBenchmark(
+            name="b",
+            objective="o",
+            panels=(PanelDefinition(name="p", objective="o"),),
+        ).repo
+        is None
+    )
 
 
 def test_case_manifest_counts_expected_cases_by_split() -> None:
@@ -441,12 +440,6 @@ def test_case_manifest_counts_expected_cases_by_split() -> None:
     )
 
     assert (manifest.expected_count(), manifest.expected_count("test")) == (7, 5)
-
-
-def test_split_serializes_its_fields_by_name() -> None:
-    split = BenchmarkSplit(name="dev", source="s", target=3)
-
-    assert split.as_dict() == {"name": "dev", "source": "s", "target": 3}
 
 
 def test_valid_records_keep_their_optional_fields() -> None:
@@ -470,7 +463,6 @@ def test_valid_records_keep_their_optional_fields() -> None:
     )
     assert PanelRecipe(name="r", output="out").output == "out"
     assert ScorerReference(owner="o", name="n", revision="r").revision == "r"
-    assert BenchmarkSplit(name="dev", target=0).target == 0
 
 
 @pytest.mark.parametrize(

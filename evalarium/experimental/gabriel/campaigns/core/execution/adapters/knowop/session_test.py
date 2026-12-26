@@ -16,14 +16,15 @@ import pytest
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop import (
     session as knowop,
 )
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.run import (
+    run_knowop,
+)
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.session import (
     KnowOpDeploymentError,
     KnowOpExecutionTimeout,
     KnowOpHostConnection,
     KnowOpRunResult,
     KnowOpRunSpec,
-    KnowOpSessionHandle,
-    run_knowop,
     validate_knowop_connection,
 )
 
@@ -454,91 +455,9 @@ def test_a_journal_needs_a_profile(tmp_path: Path) -> None:
     spec = _spec(tmp_path)
 
     assert (
-        knowop._download_session(spec, session_id=_ID, destination=tmp_path / "j")
+        knowop.download_session(spec, session_id=_ID, destination=tmp_path / "j")
         is None
     )
-
-
-def test_session_handle_download_requires_and_returns_written_destination(
-    tmp_path: Path,
-    fake: _Knowop,
-) -> None:
-    """Cover the direct native session-handle download contract."""
-    destination = tmp_path / "download.jsonl"
-    fake.replies = [_Reply(stdout="downloaded\n", writes='{"session": "ok"}\n')]
-    handle = KnowOpSessionHandle(
-        knowop=Path(_KNOWOP),
-        session_id=_ID,
-        profile="p",
-    )
-
-    result = handle.download(destination)
-
-    assert result == destination
-    assert destination.read_text() == '{"session": "ok"}\n'
-    assert fake.calls == [
-        [_KNOWOP, "--profile", "p", "session", "download", _ID, "-o", str(destination)],
-    ]
-    assert fake.kwargs[0]["timeout"] == 30.0
-
-
-def test_session_handle_download_rejects_empty_profile(tmp_path: Path) -> None:
-    handle = KnowOpSessionHandle(
-        knowop=Path(_KNOWOP),
-        session_id=_ID,
-        profile="",
-    )
-
-    with pytest.raises(ValueError, match="profile is required"):
-        handle.download(tmp_path / "download.jsonl")
-
-
-def test_session_handle_download_rejects_missing_profile(tmp_path: Path) -> None:
-    """Reject a download before invoking the native command without a profile."""
-    handle = KnowOpSessionHandle(knowop=Path(_KNOWOP), session_id=_ID)
-
-    with pytest.raises(ValueError, match="profile is required"):
-        handle.download(tmp_path / "record.jsonl")
-
-
-def test_session_handle_download_propagates_native_failure(
-    tmp_path: Path,
-    fake: _Knowop,
-) -> None:
-    """Preserve native failure details when download exits unsuccessfully."""
-    destination = tmp_path / "parent" / "nested" / "record.jsonl"
-    fake.replies = [_Reply(returncode=7, stderr="download failed")]
-    handle = KnowOpSessionHandle(
-        knowop=Path(_KNOWOP),
-        session_id=_ID,
-        profile="p",
-    )
-
-    with pytest.raises(subprocess.CalledProcessError) as raised:
-        handle.download(destination, timeout_seconds=4.0)
-
-    assert raised.value.returncode == 7
-    assert raised.value.cmd == fake.calls[0]
-    assert raised.value.output == "download failed"
-    assert fake.kwargs[0]["timeout"] == 4.0
-
-
-def test_session_handle_download_rejects_success_without_file(
-    tmp_path: Path,
-    fake: _Knowop,
-) -> None:
-    """Treat a successful CLI response without its output file as failure."""
-    fake.replies = [_Reply(stdout="ok\n")]
-    handle = KnowOpSessionHandle(
-        knowop=Path(_KNOWOP),
-        session_id=_ID,
-        profile="p",
-    )
-
-    with pytest.raises(subprocess.CalledProcessError) as raised:
-        handle.download(tmp_path / "missing.jsonl")
-
-    assert raised.value.returncode == 1
 
 
 def test_a_launch_timeout_is_reported(tmp_path: Path, fake: _Knowop) -> None:

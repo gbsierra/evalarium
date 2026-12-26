@@ -24,7 +24,7 @@ import inspect
 import json
 
 from configgle import Makeable
-from treekle import PlainTree, from_plain, json_loads
+from treekle import from_plain, json_loads
 
 from evalarium.experimental.gabriel.benchmarks.core import load_benchmark
 from evalarium.experimental.gabriel.benchmarks.core.manifest import (
@@ -89,7 +89,7 @@ def validate_repository(
                 facts = json_loads(path.read_bytes(), _Facts)
             except (OSError, ValueError):
                 continue
-            if "benchmark" in facts:
+            if "name" in facts and "objective" in facts:
                 results.append(_validate_benchmark(path))
     return tuple(results)
 
@@ -105,8 +105,7 @@ def validate_configgle_factories(
     Factories live in ``campaigns/instances/*/campaign.py`` or
     ``campaigns/catalog/*/campaign.py``, ``evals/*/experiments.py`` or
     ``evals/catalog/*/experiments.py``, and ``benchmarks/**/configs.py``, and their
-    ``experimental`` twins; modules directly in ``core`` and anything under
-    ``_archive`` are skipped.
+    ``experimental`` twins; modules directly in ``core`` are skipped.
 
     Args:
       package: The package's import name, e.g. ``evalarium``.
@@ -222,7 +221,8 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
 class _Facts(TypedDict, total=False):
     """The part of a ``facts.json`` that marks it as a benchmark's."""
 
-    benchmark: dict[str, PlainTree]
+    name: str
+    objective: str
 
 
 def _package_root(package: str) -> Path:

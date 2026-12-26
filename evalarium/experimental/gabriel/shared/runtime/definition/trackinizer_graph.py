@@ -138,7 +138,7 @@ class TrackinizerGraph:
 
         Returns:
           environment: The config directory under ``home``, and the URL,
-            profile, and service key file, each when set.
+            profile, graph, and service key file, each when set.
 
         """
         values = (
@@ -150,6 +150,8 @@ class TrackinizerGraph:
             values["TRACKINIZER_URL"] = self.url
         if self.profile:
             values["TRACKINIZER_PROFILE"] = self.profile
+        if self.graph:
+            values["TRACKINIZER_GRAPH"] = self.graph
         if self.service_key_dir is not None and self.service_key_name:
             values["TRACKINIZER_TOKEN_FILE"] = str(
                 self.service_key_dir / self.service_key_name,
