@@ -32,6 +32,7 @@ from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
 from evalarium.experimental.gabriel.evals.core.execution.results import (
     ExecutionResult,
 )
+from evalarium.experimental.gabriel.shared.skills import provide_session_skills
 
 
 if TYPE_CHECKING:
@@ -292,7 +293,19 @@ class KnowOpExecutor:
                 + eval_run.budget.sagent_cli_args()
                 + self.sagent_args
             )
+            provided = provide_session_skills(
+                output_dir=prepared_run.output_dir,
+                native_skills=eval_run.skills,
+                campaign_skill_paths=tuple(
+                    Path(path) for path in prepared_run.skill_sources
+                ),
+                remote_cwd=remote_cwd if remote else "",
+            )
+            environment["KNOWOP_SKILL_DIRS"] = str(provided.skills_dir)
+            session_environment["KNOWOP_SKILL_DIRS"] = str(provided.skills_dir)
             cwd = self.cwd
+            if cwd is None and not remote:
+                cwd = prepared_run.output_dir
             resolved_remote_cwd = remote_cwd
             wait = not self.submit_only
 
@@ -345,8 +358,10 @@ class KnowOpExecutor:
             artifacts["prompt_sha256"] = prepared_run.prompt_sha256
         if prepared_run.prompt_sources:
             artifacts["prompt_sources"] = list(prepared_run.prompt_sources)
-        if prepared_run.skill_sources:
-            artifacts["skill_sources"] = list(prepared_run.skill_sources)
+        if provided.sources:
+            artifacts["skill_sources"] = list(provided.sources)
+        if provided.digests:
+            artifacts["skill_digests"] = dict(provided.digests)
         if result_path:
             artifacts["campaign_result"] = result_path
 

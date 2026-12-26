@@ -1,10 +1,11 @@
 # Native stack skills
 
-`rekursiv` does not duplicate native CLI/tool instructions inside campaign
-prompts. Agents should use the owning repository's `SKILL.md` files directly.
+Evalarium does not duplicate native CLI/tool instructions inside campaign
+prompts. Launch downloads the owning repository's `SKILL.md` files and
+provides them to Sagent.
 
 The skill layers and ownership rules are in
-[`docs/SKILLS.md`](../../../../docs/SKILLS.md).
+[`skills/README.md`](../skills/README.md).
 
 ## Trackinizer (`trackinizer`)
 
@@ -42,6 +43,6 @@ The skill layers and ownership rules are in
 
 ## Evalarium (`evalarium`)
 
-- [evalarium](../../../../docs/SKILL.md)
-- [evalarium-evaluation](../../../../docs/skills/evaluation/SKILL.md)
-- [evalarium-record](../../../../docs/skills/record/SKILL.md)
+- [evalarium](../skills/evalarium/SKILL.md)
+- [evalarium-evaluation](../skills/evalarium-evaluation/SKILL.md)
+- [evalarium-record](../skills/evalarium-record/SKILL.md)

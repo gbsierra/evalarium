@@ -7,4 +7,4 @@ use. These are shared experimental assets, not campaign-core definitions.
 | --- | --- |
 | `topologies/` | How agents are structured and collaborate. |
 | `policies/` | Operating rules agents must follow (deadlines, coordination). |
-| `integrations/` | Tool-specific instructions, grouped by owning repository. |
+| `integrations/` | Reserved for tool-specific prompt snippets. Native tool instructions come from the owning skills. |

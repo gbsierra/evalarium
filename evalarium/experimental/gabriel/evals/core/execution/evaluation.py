@@ -154,10 +154,22 @@ def _finalize_receipt(
         provenance["prompt_sources"] = list(prepared_run.prompt_sources)
     if prepared_run.prompt_sha256 is not None:
         provenance["prompt_sha256"] = prepared_run.prompt_sha256
-    if prepared_run.skill_sources:
-        provenance["skill_sources"] = list(prepared_run.skill_sources)
-    if prepared_run.skill_digests:
-        provenance["skill_digests"] = dict(prepared_run.skill_digests)
+    raw_sources = execution.artifacts.get("skill_sources")
+    raw_digests = execution.artifacts.get("skill_digests")
+    skill_sources = (
+        tuple(str(item) for item in raw_sources)
+        if isinstance(raw_sources, list)
+        else prepared_run.skill_sources
+    )
+    skill_digests = (
+        {str(key): str(value) for key, value in raw_digests.items()}
+        if isinstance(raw_digests, dict)
+        else prepared_run.skill_digests
+    )
+    if skill_sources:
+        provenance["skill_sources"] = list(skill_sources)
+    if skill_digests:
+        provenance["skill_digests"] = dict(skill_digests)
     if (
         evaluation.sagent.model_provider is not None
         and evaluation.sagent.model_provider != ""
@@ -211,6 +223,8 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         prompt: Makeable[Prompt] | None = None
         inputs: tuple[Path, ...] = ()
         """Eval-owned provenance files hashed into the run receipt."""
+        skills: tuple[str, ...] = ()
+        """Native skill names downloaded and provided to a Sagent session."""
         trackinizer_phases: tuple[str, ...] = ()
         """Trackinizer phases requested around native execution."""
         trackinizer_adapter_factory: Makeable[object] | None = None
@@ -260,6 +274,7 @@ class Evaluation:  # pragma: no cover -- campaign orchestration boundary.
         self.trackinizer_phases = tuple(config.trackinizer_phases)
         self.trackinizer_adapter = self._build_trackinizer_adapter(config)
         self.prompt = config.prompt.make() if config.prompt is not None else None
+        self.skills = tuple(config.skills)
         self.output_dir = output_dir
 
     def _build_trackinizer_adapter(self, config: Config) -> object | None:

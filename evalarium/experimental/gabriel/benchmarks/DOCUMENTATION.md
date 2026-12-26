@@ -5,10 +5,11 @@ If a topic, category, panel, or case cannot be explained from its README
 and `facts.json`, it is not ready for the catalog.
 
 Downloaded datasets, corpora, indexes, gold, holdouts, traces, and run
-outputs stay outside Evalarium. Each operator keeps those files in a
-local data directory and points the run at that directory. Evalarium
-stores only IDs, scorers, and documentation. Runs never download.
-Missing local assets report `unavailable`.
+outputs stay outside Git. The default cache is
+`~/.cache/rekursiv-ai/evalarium/`. Set `REKURSIV_DATA_DIR` to keep those
+files somewhere else. Evalarium stores only IDs, scorers, and
+documentation. A live panel may download the slice it needs into that
+cache. A failed download reports `unavailable`.
 
 ## Required files
 
@@ -49,7 +50,7 @@ Must state:
 3. Library versus Sagent-session execution.
 4. Categories and panels, with case counts and status.
 5. Native metrics. Do not average unrelated panels into one score.
-6. Local data layout, gold isolation, and `implicit_download: false`.
+6. Local data layout, gold isolation, and whether the panel downloads.
 7. Known gaps.
 
 ## Category README

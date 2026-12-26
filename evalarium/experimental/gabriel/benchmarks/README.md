@@ -8,25 +8,29 @@ Every benchmark follows the same 4-level vocabulary:
 
 ```text
 benchmarks/
-  <repo>/                    # 1. Repo     (sagent, trackinizer, wesearch)
-    <topic>/                 # 2. Topic    (holistic benchmark: pruning, long_horizon_memory, ...)
-      facts.json             #             factual topic, categories, and panels
-      configs.py             #             executable Configgle composition
-      categories/            # 3. Category (optional capability group inside a topic)
-        <category>/
-          panels/            # 4. Panel    (one research substrate / source dataset)
-            <panel>/
+  core/                      # domain-neutral measurement library
+  catalog/
+    <repo>/                  # 1. Repo     (sagent, trackinizer, wesearch)
+      configs.py             #             Configgle factories for that repo
+      <topic>/               # 2. Topic    (holistic benchmark)
+        facts.json           #             factual topic, categories, and panels
+        categories/          # 3. Category (capability group inside a topic)
+          <category>/
+            panels/          # 4. Panel    (one research substrate / source dataset)
+              <panel>/
 ```
 
 - **`core/`** holds the domain-neutral contracts shared by every benchmark
   (definitions, facts, execution, and reports).
-- **Large datasets, holdouts, and gold answers** stay outside Git under
-  `${REKURSIV_DATA_DIR}` and are referenced via `facts.json` / `acquisition.json`
-  + SHA-256 lock files.
+- **`catalog/`** holds concrete benchmark suites.
+- **Large datasets, holdouts, and gold answers** stay outside Git. The
+  default cache is `~/.cache/rekursiv-ai/evalarium/`. Set
+  `REKURSIV_DATA_DIR` to override that root. Panels reference those files
+  via `facts.json`.
 - **A/B comparisons** belong in `evals/`, not in this directory.
 
-Concrete benchmarks live beside `core/` in this experimental contribution tree. They
-can later be promoted to a stable package after their interfaces have settled.
+Concrete benchmarks can later be promoted to a stable package after their
+interfaces have settled.
 
 Each topic's `README.md` should include an **At a glance** table summarizing
 its panels, split counts (`development`, `validation`, `holdout`), and rough

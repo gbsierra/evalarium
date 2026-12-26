@@ -8,6 +8,11 @@ This directory holds pieces reused by more than one campaign or evaluation.
 benchmarks, and evaluations: `sha256`, `write_json`, `PlainRecord`, and
 `plain_dict`.
 
+## Skills download
+
+`skills/` downloads native `SKILL.md` files from GitHub `main` and
+installs them for a Sagent session.
+
 ## Prompts
 
 `prompts/definition/` contains the generic `Prompt` and `PromptBlock` types.
@@ -36,15 +41,22 @@ python -m evalarium.experimental.gabriel.shared.validation
 ## Skills
 
 Skill layers and ownership are described in
-[`docs/SKILLS.md`](../../../../docs/SKILLS.md).
+[`skills/README.md`](../skills/README.md).
 
-Evalarium library skills live at the repository root:
+Evalarium library skills live in this Gabriel tree:
 
-- [`docs/SKILL.md`](../../../../docs/SKILL.md) — how to define and edit Evalarium work
-- [`docs/skills/evaluation/SKILL.md`](../../../../docs/skills/evaluation/SKILL.md) — how to launch and compare evaluations
-- [`docs/skills/record/SKILL.md`](../../../../docs/skills/record/SKILL.md) — the outer Evalarium Experiment Sagent records in Trackinizer
+- [`skills/evalarium/SKILL.md`](../skills/evalarium/SKILL.md) — how to define and edit Evalarium work
+- [`skills/evalarium-evaluation/SKILL.md`](../skills/evalarium-evaluation/SKILL.md) — how to launch and compare evaluations
+- [`skills/evalarium-record/SKILL.md`](../skills/evalarium-record/SKILL.md) — the outer Evalarium Experiment Sagent records in Trackinizer
 
-`NATIVE_SKILLS.md` is a catalog of native repository skills. It is documentation, not
-a runtime `SKILL.md` supplied to a campaign. Native skills remain owned by
-Sagent, KnowOp, PriML, Trackinizer, or Evalarium. Live campaigns currently
-ship no campaign `SKILL.md`; recording uses `evalarium-record`.
+`skills/` downloads native skills from the owning GitHub `main` branches
+into the operator cache. The default cache is
+`~/.cache/rekursiv-ai/evalarium/skills/`. Set `REKURSIV_DATA_DIR` to keep
+the same layout under another root. Launch installs the Evalarium library
+skills and the evaluation's declared native skills onto the Sagent load
+path for that session.
+
+`NATIVE_SKILLS.md` is a catalog of native repository skills. Native skills
+remain owned by Sagent, KnowOp, PriML, Trackinizer, or Configgle. Live
+campaigns currently ship no campaign `SKILL.md`; recording uses
+`evalarium-record`.

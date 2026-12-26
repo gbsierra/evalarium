@@ -37,6 +37,7 @@ from evalarium.experimental.gabriel.shared.runtime import (
     Trackinizer,
     TrackinizerGraph,
 )
+from evalarium.experimental.gabriel.shared.skills.provide import ProvidedSkills
 
 
 def _evaluation(
@@ -131,6 +132,22 @@ def _install_knowop(monkeypatch: pytest.MonkeyPatch) -> _KnowOp:
     fake = _KnowOp()
     monkeypatch.setattr(executor, "run_knowop", fake.run)
     monkeypatch.setattr(executor, "KnowOpHostConnection", _HostConnection(fake=fake))
+
+    def fake_provide(
+        *,
+        output_dir: Path,
+        native_skills: tuple[str, ...],
+        campaign_skill_paths: tuple[Path, ...] = (),
+        remote_cwd: str = "",
+    ) -> ProvidedSkills:
+        del native_skills, remote_cwd
+        return ProvidedSkills(
+            skills_dir=output_dir / ".sagent" / "skills",
+            sources=tuple(str(path) for path in campaign_skill_paths),
+            digests={},
+        )
+
+    monkeypatch.setattr(executor, "provide_session_skills", fake_provide)
     return fake
 
 
@@ -266,6 +283,7 @@ def test_a_managed_remote_session_runs_against_its_target(
         "TRACKINIZER_TOKEN_FILE": str(tmp_path / "key"),
         "TRACKINIZER_GRAPH": "g",
         "TRAX_EXECUTABLE": evaluation.target.trax_invocation(),
+        "KNOWOP_SKILL_DIRS": str(run_dir / ".sagent" / "skills"),
     }
     assert (spec.time_limit, spec.timeout_seconds) == ("60", 65.0)
     assert spec.sagent_args == ("--max-budget-usd", "2.5", "--x")
@@ -277,18 +295,18 @@ def test_a_managed_remote_session_runs_against_its_target(
 
 
 @pytest.mark.parametrize(
-    ("cwd", "expected"),
+    ("cwd", "use_run_dir"),
     [
-        (Path("/l"), Path("/l")),
-        (Path("/c"), Path("/c")),
-        (None, None),
+        (Path("/l"), False),
+        (Path("/c"), False),
+        (None, True),
     ],
 )
 def test_a_local_session_runs_in_the_declared_directory(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     cwd: Path | None,
-    expected: Path | None,
+    use_run_dir: bool,
 ) -> None:
     fake = _install_knowop(monkeypatch)
     evaluation = _evaluation(tmp_path)
@@ -297,6 +315,7 @@ def test_a_local_session_runs_in_the_declared_directory(
     executor.execute(evaluation, run_id="r")
 
     spec = fake.specs[0]
+    expected = tmp_path / "out/eval/eval" / "r" if use_run_dir else cwd
     assert spec.cwd == expected
     assert spec.remote_cwd == ""
     assert spec.host == ""
