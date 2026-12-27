@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import json
 import math
 
 import pytest
@@ -154,7 +155,9 @@ def test_write_comparison_writes_json(tmp_path: Path) -> None:
         higher_is_better=True,
     )
     path = write_comparison(report, tmp_path / "comparison.json")
-    assert path.is_file()
+    payload = json.loads(path.read_text(encoding="utf-8"))
+
+    assert payload == report.as_dict()
 
 
 if __name__ == "__main__":

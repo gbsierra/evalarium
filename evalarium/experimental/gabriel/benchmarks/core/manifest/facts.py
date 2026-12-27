@@ -441,7 +441,9 @@ class ResolvedBenchmark:
                     + ", ".join(missing_refs),
                 )
         if not self.panels:
-            raise ValueError("benchmark requires at least one panel")
+            raise ValueError(
+                "benchmark requires at least one panel",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
