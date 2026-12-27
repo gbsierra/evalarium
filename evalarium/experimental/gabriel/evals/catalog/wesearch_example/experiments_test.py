@@ -18,6 +18,9 @@ from evalarium.experimental.gabriel.evals.core import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
 )
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
+    render_prompt,
+)
 from evalarium.experimental.gabriel.evals.core.execution.launch import (
     stamp_run_identity,
 )
@@ -68,8 +71,12 @@ def test_wcxb_factory_starts_sagent_and_scores_both_benchmarks() -> None:
     assert built.launches_sagent
     assert built.runtime.knowop.profile == ""
     assert PROOF_CASE_IDS == "2869,0361,0537"
+    assert evaluation.session_paths["WESEARCH_RESULT_DIR"] == "wcxb-pages"
+    assert built.runtime.knowop.session_environment["WESEARCH_CASE_IDS"] == (
+        PROOF_CASE_IDS
+    )
     assert set(evaluation.prompt.blocks) == {"wcxb"}
-    assert evaluation.skills == ("trax", "trax-experiment", "knowop-run")
+    assert evaluation.skills == ("knowop-run",)
 
 
 def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
@@ -105,7 +112,7 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
     assert isinstance(evaluation_block, Path)
     assert campaign_block.name == "campaign.md"
     assert evaluation_block.name == "oscillator.md"
-    rendered, sources, _ = built.render_prompt()
+    rendered, sources, _ = render_prompt(built)
     assert any(source.endswith("campaign.md") for source in sources)
     assert sources[-1].endswith("oscillator.md")
     assert "WeSearch" in rendered
@@ -113,13 +120,10 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
     assert isinstance(runtime, EvaluationRuntime.Config)
     knowop = runtime.knowop
     assert isinstance(knowop, KnowOpSession.Config)
-    assert knowop.network_scope == ""
     graph = runtime.trackinizer.graph
     assert isinstance(graph, TrackinizerGraph.Config)
     assert graph.name == "oscillator"
     assert runtime.budget.max_duration_seconds == 360
-    assert not evaluation.integrations
-    assert "priml" in runtime.native_runtimes
 
 
 def test_protocol_declares_benchmark_and_campaign_arms() -> None:

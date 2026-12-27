@@ -1,8 +1,10 @@
 # Evaluation execution
 
-This directory contains the evaluation object, the batch runner, the prepared
-run handoff, the CLI launcher, native-runtime checks, Trackinizer phases,
-execution results, and the benchmark execution adapter.
+This directory runs a made evaluation. It contains the batch runner, the
+prepared run handoff, the CLI launcher, local runtime overlays, Trackinizer
+phases, execution results, and the benchmark execution adapter.
+
+The `Evaluation` Configgle definition lives in [`../definition/`](../definition/).
 
 Campaign and benchmark implementations remain owned by their respective cores.
 
@@ -10,21 +12,23 @@ Campaign and benchmark implementations remain owned by their respective cores.
 
 | File | Responsibility |
 | --- | --- |
-| [`evaluation.py`](evaluation.py) | `Evaluation`: compose campaigns and benchmarks, run one experiment, write the receipt |
-| [`prepared_run.py`](prepared_run.py) | `PreparedRun` built once per run for executors and integrations |
+| [`contracts.py`](contracts.py) | `PreparedRun`, `ExecutionResult`, `Executor`, and `Collector` |
+| [`evaluation.py`](evaluation.py) | Run one made evaluation and write the receipt |
+| [`prepared_run.py`](prepared_run.py) | Helpers that build one `PreparedRun` |
 | [`runner.py`](runner.py) | `EvaluationRunner`: sequence complete configs and repetitions |
 | [`launch.py`](launch.py) | CLI launcher for evaluation factories |
+| [`local_apply.py`](local_apply.py) | Per-evaluation local runtime path overlay |
 | [`benchmark.py`](benchmark.py) | `BenchmarkRunExecutor` |
 | [`trackinizer_phases.py`](trackinizer_phases.py) | Requested Trackinizer phases around a Sagent run |
-| [`native_runtime.py`](native_runtime.py) | Pinned native checkout checks |
-| [`results.py`](results.py) | `ExecutionResult` and receipt conversion |
+| [`native_runtime.py`](native_runtime.py) | Git revision and capability checks |
+| [`results.py`](results.py) | Receipt conversion for `ExecutionResult` |
 
 ## How a run flows
 
 ```text
 Evaluation.Config
   → launch.py resolves the factory and local runtime
-  → Evaluation.run()
+  → run_evaluation()
   → PreparedRun
   → requested Trackinizer phases
   → campaign executor and/or BenchmarkRunExecutor

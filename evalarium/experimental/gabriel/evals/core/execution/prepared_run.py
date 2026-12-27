@@ -1,97 +1,59 @@
-"""The PreparedRun handoff from Evaluation to executors and integrations."""
+"""Build the PreparedRun handoff from Evaluation to executors."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import hashlib
 import os
-import shlex
 
-from treekle import PlainTree
-
-from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.environment import (
+    build_trackinizer_adapter,
+)
 from evalarium.experimental.gabriel.campaigns.core.execution.inputs import (
     list_campaign_input_recipe_files,
 )
+from evalarium.experimental.gabriel.evals.core.execution.contracts import PreparedRun
 from evalarium.experimental.gabriel.shared.lib.files import sha256
 from evalarium.experimental.gabriel.shared.prompts import render_prompts
-from evalarium.experimental.gabriel.shared.runtime import (
-    EvaluationRuntime,
-    NativeCheckout,
-    TrackinizerGraph,
-)
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+        Benchmark,
+    )
+    from evalarium.experimental.gabriel.campaigns.core.definition.campaign import (
+        Campaign,
+    )
+    from evalarium.experimental.gabriel.evals.core.definition.evaluation import (
+        Evaluation,
+    )
     from evalarium.experimental.gabriel.shared.prompts import Prompt
+    from evalarium.experimental.gabriel.shared.runtime import (
+        EvaluationRuntime,
+        KnowOpSession,
+        SagentModel,
+        TrackinizerGraph,
+    )
     from evalarium.experimental.gabriel.shared.runtime.definition.execution_budget import (
         ExecutionBudget,
     )
 
 
-class _SessionIntegration(Protocol):
-    """Integration fields the prepared run reads."""
-
-    name: str
-    settings: dict[str, PlainTree]
-    session_env_builder: Callable[[PreparedRun], Mapping[str, str]] | None
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class PreparedRun:
-    """Prepared handoff passed from Evaluation to executors and integrations.
-
-    Built once per run so that rendered prompt bytes, SHA-256 provenance,
-    resolved target, timeout bounds, and environments never diverge between
-    ``Evaluation.run()`` and the executor that invokes the native CLI.
-    """
-
-    campaigns: Mapping[str, Campaign]
-    run_id: str
-    output_dir: Path
-    rendered_prompt: str
-    prompt_sources: tuple[str, ...]
-    prompt_sha256: str | None
-    skill_sources: tuple[str, ...]
-    skill_digests: Mapping[str, str]
-    launcher_env: Mapping[str, str]
-    session_env: Mapping[str, str]
-    timeout_seconds: float | None
-    native_revisions: Mapping[str, str]
-    native_runtimes: Mapping[str, NativeCheckout] = field(
-        default_factory=dict[str, NativeCheckout],
-    )
-    selected_target: TrackinizerGraph | None
-    input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
-    integrations: Mapping[str, Mapping[str, PlainTree]] = field(
-        default_factory=dict[str, Mapping[str, PlainTree]],
-    )
-    base_config_sha256: str | None = None
-    resolved_config_sha256: str | None = None
-
-    @property
-    def primary_campaign(self) -> Campaign | None:
-        """Return the first campaign for a native single-session launcher."""
-        return next(iter(self.campaigns.values()), None)
-
-
 def render_evaluation_prompt(
     prompt: Prompt | None,
-    campaigns: Mapping[str, Campaign],
 ) -> tuple[str, tuple[str, ...], str | None]:
     """Compose the ordered prompt sources and hash them.
 
-    The evaluation prompt is the complete rendered prompt when it is set.
-    Campaign prompts are used only when the evaluation declares none. A
-    missing file is skipped.
+    The evaluation prompt is the complete session prompt. A missing file is
+    skipped.
 
     Args:
       prompt: The evaluation prompt, if one is declared.
-      campaigns: Made campaigns whose prompts are used when ``prompt`` is unset.
 
     Returns:
       rendered: The composed prompt.
@@ -99,12 +61,9 @@ def render_evaluation_prompt(
       digest: Its SHA-256 digest, or ``None`` when empty.
 
     """
-    if prompt is not None:
-        rendered, sources = render_prompts(prompt)
-    else:
-        rendered, sources = render_prompts(
-            *(campaign.prompt for campaign in campaigns.values()),
-        )
+    if prompt is None:
+        return "", (), None
+    rendered, sources = render_prompts(prompt)
     if not rendered:
         return "", (), None
     return (
@@ -187,7 +146,6 @@ def build_prepared_run(
     inputs: tuple[Path, ...],
     runtime: EvaluationRuntime,
     budget: ExecutionBudget,
-    integrations: Sequence[_SessionIntegration],
     target: TrackinizerGraph | None,
     evaluation_output_dir: Path | None,
     run_id: str,
@@ -195,8 +153,13 @@ def build_prepared_run(
     output_dir: Path | None = None,
     base_config_sha256: str | None = None,
     resolved_config_sha256: str | None = None,
+    knowop: KnowOpSession | None = None,
+    sagent: SagentModel | None = None,
+    skills: tuple[str, ...] = (),
+    benchmarks: Mapping[str, Benchmark] | None = None,
+    session_paths: Mapping[str, str] | None = None,
 ) -> PreparedRun:
-    """Build the prepared run shared by Trackinizer phases, integrations, and executor.
+    """Build the prepared run shared by Trackinizer phases and the executor.
 
     Args:
       name: The evaluation name.
@@ -205,28 +168,37 @@ def build_prepared_run(
       inputs: Eval-owned provenance files.
       runtime: Made launch settings.
       budget: Made session budget.
-      integrations: Made integration bindings.
       target: The Trackinizer graph, if one is selected.
       evaluation_output_dir: Output directory stored on the evaluation.
       run_id: The run.
-      native_revisions: The pinned native checkouts' revisions.
+      native_revisions: The resolved local checkouts' revisions.
       output_dir: Directory for this run's outputs.
       base_config_sha256: Digest of the config before local path overlays.
       resolved_config_sha256: Digest of the resolved config.
+      knowop: KnowOp session settings. Defaults to ``runtime.knowop``.
+      sagent: Sagent model settings. Defaults to ``runtime.sagent``.
+      skills: Native skill names provided to the session.
+      benchmarks: Made benchmarks the run may execute.
+      session_paths: Session environment names mapped to directories under the
+        run output.
 
     Returns:
-      prepared_run: The rendered prompt, digests, environments, and limits; each
-        integration may add session variables.
+      prepared_run: The rendered prompt, digests, environments, and limits.
 
     """
     rendered_prompt, prompt_sources, prompt_sha256 = render_evaluation_prompt(
         prompt,
-        campaigns,
     )
     try:
         launcher_env = runtime.local_launcher_environment()
     except ValueError:
         launcher_env = dict(runtime.launcher_environment)
+    pythonpath = checkout_pythonpath(runtime.repositories)
+    if pythonpath:
+        existing = launcher_env.get("PYTHONPATH", "")
+        launcher_env["PYTHONPATH"] = (
+            pythonpath if not existing else pythonpath + os.pathsep + existing
+        )
     prepared_run = PreparedRun(
         campaigns=campaigns,
         run_id=run_id,
@@ -243,58 +215,146 @@ def build_prepared_run(
         session_env=dict(runtime.knowop.session_environment),
         timeout_seconds=budget.session_limit(),
         native_revisions=dict(native_revisions or {}),
-        native_runtimes=dict(runtime.native_runtimes),
+        native_repositories=dict(runtime.repositories),
         selected_target=target,
         input_digests=input_digests(inputs, campaigns),
-        integrations={
-            integration.name: dict(integration.settings) for integration in integrations
-        },
         base_config_sha256=base_config_sha256,
         resolved_config_sha256=resolved_config_sha256,
+        knowop=knowop or runtime.knowop,
+        budget=budget,
+        sagent=sagent or runtime.sagent,
+        skills=skills,
+        benchmarks=dict(benchmarks or {}),
     )
     session_env = dict(prepared_run.session_env)
-    for integration in integrations:
-        if integration.session_env_builder is not None:
-            session_env.update(integration.session_env_builder(prepared_run))
+    session_env.update(_session_path_env(prepared_run.output_dir, session_paths or {}))
     session_env.update(runtime_session_env(prepared_run))
     return replace(prepared_run, session_env=session_env)
+
+
+def _session_path_env(
+    output_dir: Path,
+    session_paths: Mapping[str, str],
+) -> dict[str, str]:
+    """Create declared run directories and return their session values."""
+    environment: dict[str, str] = {}
+    for name, relative in session_paths.items():
+        path = (output_dir / relative).resolve()
+        path.mkdir(parents=True, exist_ok=True)
+        environment[name] = str(path)
+    return environment
 
 
 def runtime_session_env(prepared_run: PreparedRun) -> dict[str, str]:
     """Return generic session values resolved from the evaluation runtime.
 
     Args:
-      prepared_run: Prepared run whose target and native checkouts are already filled.
+      prepared_run: Prepared run whose target is already filled.
 
     Returns:
-      environment: Trax and optional PriML session values.
+      environment: Trax session values.
 
     """
     env: dict[str, str] = {}
     if prepared_run.selected_target is not None:
         env["TRAX_EXECUTABLE"] = prepared_run.selected_target.trax_invocation()
-    priml = prepared_run.native_runtimes.get("priml")
+    priml = prepared_run.native_repositories.get("priml")
     if priml is not None:
-        env["PRIML_RESULT_RUNNER"] = _priml_result_runner(priml)
+        env["PRIML_REPO"] = str(priml)
+    wesearch = prepared_run.native_repositories.get("wesearch")
+    if wesearch is not None:
+        env["WESEARCH_REPO"] = str(wesearch)
     return env
 
 
-def _priml_result_runner(target: NativeCheckout) -> str:
-    interpreter = target.python or target.executable
-    source_paths = target.source_paths or (target.repository,)
-    if interpreter is None:
-        raise ValueError("PriML runtime must declare python or executable")
-    pythonpath = os.pathsep.join(str(path) for path in source_paths)
-    return shlex.join(
-        ["env", f"PYTHONPATH={pythonpath}", str(interpreter), "-m", "priml"],
+def checkout_pythonpath(repositories: Mapping[str, Path]) -> str:
+    """Return the import path for the named Sagent and WeSearch checkouts.
+
+    Args:
+      repositories: Local checkouts recorded on the evaluation runtime.
+
+    Returns:
+      pythonpath: Repository roots, then those checkouts' virtualenv packages.
+
+    """
+    roots: list[str] = []
+    packages: list[str] = []
+    for owner in ("sagent", "wesearch"):
+        repository = repositories.get(owner)
+        if repository is None:
+            continue
+        resolved = repository.expanduser().resolve()
+        roots.append(str(resolved))
+        packages.extend(_venv_site_packages(resolved))
+    return os.pathsep.join([*roots, *packages])
+
+
+def _venv_site_packages(repository: Path) -> list[str]:
+    """Return ``repository``'s virtualenv package folders, if it has them."""
+    lib = repository / ".venv" / "lib"
+    if not lib.is_dir():
+        return []
+    return [str(site) for site in sorted(lib.glob("python*/site-packages"))]
+
+
+def bind_trackinizer_adapter(evaluation: Evaluation) -> object | None:
+    """Build the Trackinizer adapter for a Sagent evaluation."""
+    if not evaluation.launches_sagent:
+        evaluation.trackinizer_adapter = None
+        return None
+    factory = evaluation.runtime.trackinizer.adapter_factory
+    if factory is not None:
+        evaluation.trackinizer_adapter = factory.make()
+        return evaluation.trackinizer_adapter
+    if evaluation.target is None:
+        evaluation.trackinizer_adapter = None
+        return None
+    evaluation.trackinizer_adapter = build_trackinizer_adapter(
+        evaluation.runtime.trackinizer,
+        evaluation.target,
+    )
+    return evaluation.trackinizer_adapter
+
+
+def prepare_run(
+    evaluation: Evaluation,
+    *,
+    run_id: str,
+    native_revisions: Mapping[str, str] | None = None,
+    output_dir: Path | None = None,
+) -> PreparedRun:
+    """Build the prepared run shared by Trackinizer phases and the executor."""
+    bind_trackinizer_adapter(evaluation)
+    return build_prepared_run(
+        name=evaluation.name,
+        campaigns=evaluation.campaigns,
+        prompt=evaluation.prompt,
+        inputs=evaluation.config.inputs,
+        runtime=evaluation.runtime,
+        budget=evaluation.budget,
+        target=evaluation.target,
+        evaluation_output_dir=evaluation.output_dir,
+        run_id=run_id,
+        native_revisions=native_revisions,
+        output_dir=output_dir,
+        base_config_sha256=evaluation.base_config_sha256,
+        resolved_config_sha256=evaluation.resolved_config_sha256,
+        knowop=evaluation.runtime.knowop,
+        sagent=evaluation.sagent,
+        skills=evaluation.skills,
+        benchmarks=evaluation.benchmarks,
+        session_paths=evaluation.session_paths,
     )
 
 
 __all__ = [
     "PreparedRun",
+    "bind_trackinizer_adapter",
     "build_prepared_run",
+    "checkout_pythonpath",
     "declared_skill_paths",
     "input_digests",
+    "prepare_run",
     "render_evaluation_prompt",
     "runtime_session_env",
     "skill_digests",

@@ -18,7 +18,7 @@ launch, or receipts.
 | Package | Responsibility |
 | --- | --- |
 | [`definition/`](definition/) | Typed `configgle.Fig` definition for `Campaign`. |
-| [`execution/`](execution/README.md) | KnowOp executor, topology preflight, campaign inputs, and native adapters. |
+| [`execution/`](execution/README.md) | KnowOp executor, campaign inputs, and native adapters. |
 | [`execution/adapters/`](execution/adapters/README.md) | Thin bridges used by campaign execution, including KnowOp and Trackinizer. |
 
 Campaign core has no launch CLI. Evaluation launch is:
@@ -34,13 +34,13 @@ catalog campaign.py
   → evaluation experiments.py attaches the campaign
   → evals/core/execution/launch.py resolves Evaluation.Config
   → launch.py binds runtime.local.json when --local-runtime is set
-  → Evaluation.run() checks native runtimes and builds the prepared run
+  → run_evaluation() checks native runtimes and builds the prepared run
   → requested pre-session Trackinizer phases
   → campaigns/core/execution/executor.py submits the KnowOp session
   → Sagent runs the evaluation prompt
   → requested post-session Trackinizer phases
   → optional benchmarks and collector
-  → Evaluation writes the local RunReceipt
+  → run_evaluation() writes the local RunReceipt
 ```
 
 Sagent records scientific history in Trackinizer. Evalarium keeps the local

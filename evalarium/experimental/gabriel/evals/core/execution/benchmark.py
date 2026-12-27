@@ -36,9 +36,6 @@ if TYPE_CHECKING:
     from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
         ResolvedBenchmark,
     )
-    from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
-        Evaluation,
-    )
     from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
         PreparedRun,
     )
@@ -63,6 +60,8 @@ class BenchmarkRunExecutor:
         )
         """Opaque operator/runtime context passed to benchmark panel executors."""
 
+    launches_sagent = False
+
     def __init__(self, config: Config) -> None:
         self.config = config
         self.dry_run = config.dry_run
@@ -70,18 +69,16 @@ class BenchmarkRunExecutor:
 
     def execute(
         self,
-        eval_run: Evaluation,
+        prepared_run: PreparedRun,
         *,
         run_id: str,
-        prepared_run: PreparedRun | None = None,
         candidate: Mapping[str, PlainTree] | None = None,
     ) -> ExecutionResult:
         """Run the selected benchmark panels and normalize their reports.
 
         Args:
-          eval_run: The evaluation; its named benchmarks are executed.
+          prepared_run: The prepared run; its benchmarks are executed.
           run_id: The run.
-          prepared_run: The prepared run; prepared here when not given.
           candidate: Candidate context from a campaign stage.
 
         Returns:
@@ -101,12 +98,10 @@ class BenchmarkRunExecutor:
                 },
                 run_id=run_id,
             )
-        if prepared_run is None:
-            prepared_run = eval_run.prepare_run(run_id=run_id)
         try:
             runs = [
                 self._run(benchmark, prepared_run, candidate or {})
-                for benchmark in self._benchmarks(eval_run)
+                for benchmark in self._benchmarks(prepared_run)
             ]
         except Exception as error:  # noqa: BLE001 -- Any adapter failure becomes a failed result.
             return ExecutionResult(
@@ -154,7 +149,7 @@ class BenchmarkRunExecutor:
             executors=executors,
             evaluators=evaluators,
             candidate=dict(candidate),
-            runtime=dict(self.runtime),
+            runtime={**dict(prepared_run.session_env), **dict(self.runtime)},
             panels=panels_for_benchmark_run(component, definition),
             case_providers=case_providers,
         )
@@ -162,13 +157,13 @@ class BenchmarkRunExecutor:
             prepared_run.output_dir / f"benchmark_{definition.name}.json",
         )
 
-    def _benchmarks(self, eval_run: Evaluation) -> tuple[Benchmark, ...]:
+    def _benchmarks(self, prepared_run: PreparedRun) -> tuple[Benchmark, ...]:
         """Return the named benchmarks this executor should run."""
-        if not eval_run.benchmarks:
+        if not prepared_run.benchmarks:
             raise ValueError(
                 "BenchmarkRunExecutor requires an evaluation benchmark",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
             )
-        return tuple(eval_run.benchmarks.values())
+        return tuple(prepared_run.benchmarks.values())
 
 
 def _topic(

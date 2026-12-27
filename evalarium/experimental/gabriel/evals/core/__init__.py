@@ -1,7 +1,7 @@
 """Domain-neutral evaluation composition and execution contracts."""
 
 from evalarium.experimental.gabriel.evals.core.definition import (
-    IntegrationBinding,
+    Evaluation,
 )
 from evalarium.experimental.gabriel.evals.core.evidence import (
     CandidateManifest,
@@ -9,17 +9,13 @@ from evalarium.experimental.gabriel.evals.core.evidence import (
     EvaluationRun,
     aggregate_status,
 )
-from evalarium.experimental.gabriel.evals.core.execution import (
+from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
-    PreparedRun,
 )
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     Collector,
-    Evaluation,
     Executor,
-)
-from evalarium.experimental.gabriel.evals.core.execution.runner import (
-    EvaluationRunner,
+    PreparedRun,
 )
 from evalarium.experimental.gabriel.evals.core.reporting import (
     EvaluationComparison,
@@ -35,9 +31,7 @@ __all__ = [
     "EvaluationComparison",
     "EvaluationExecution",
     "EvaluationRun",
-    "EvaluationRunner",
     "Executor",
-    "IntegrationBinding",
     "PreparedRun",
     "aggregate_status",
     "build_comparison",

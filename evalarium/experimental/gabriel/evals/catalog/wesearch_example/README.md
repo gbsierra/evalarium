@@ -33,8 +33,7 @@ uv run python -m evalarium.experimental.gabriel.evals.core.execution \
 
 `wcxb` and `oscillator` need a connected KnowOp host. The operator supplies
 the KnowOp profile in `runtime.local.json`. `oscillator` also needs the
-operator Trackinizer graph and PriML checkout from the local runtime
-manifest.
+operator Trackinizer graph from the local runtime manifest.
 
 ## What the evaluation owns
 

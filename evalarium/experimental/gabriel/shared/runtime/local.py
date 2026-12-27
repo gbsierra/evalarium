@@ -75,6 +75,9 @@ class LocalRuntimeData(Dataclass):
     priml: LocalRuntimeTarget = field(default_factory=LocalRuntimeTarget)
     """Local PriML checkout and interpreter."""
 
+    wesearch: LocalRuntimeTarget = field(default_factory=LocalRuntimeTarget)
+    """Local WeSearch checkout and interpreter."""
+
     trackinizer: MutableMapping[str, LocalRuntimeTarget] = field(
         default_factory=dict[str, LocalRuntimeTarget],
     )

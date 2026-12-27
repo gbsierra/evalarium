@@ -10,7 +10,7 @@ from treekle import json_dumps, json_loads
 import pytest
 
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,

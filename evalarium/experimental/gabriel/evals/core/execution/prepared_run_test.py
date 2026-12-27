@@ -3,14 +3,12 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-import pytest
-
 from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
     PreparedRun,
+    checkout_pythonpath,
     runtime_session_env,
 )
 from evalarium.experimental.gabriel.shared.runtime import (
-    NativeCheckout,
     TrackinizerGraph,
 )
 
@@ -37,7 +35,6 @@ def test_a_prepared_run_defaults_its_optional_provenance() -> None:
     prepared_run = _prepared_run()
 
     assert prepared_run.input_digests == {}
-    assert prepared_run.integrations == {}
     assert prepared_run.base_config_sha256 is None
     assert prepared_run.resolved_config_sha256 is None
 
@@ -49,7 +46,7 @@ def test_prepared_runs_do_not_share_their_default_digests() -> None:
     assert _prepared_run().input_digests is not prepared_run.input_digests
 
 
-def test_runtime_session_env_is_empty_without_a_target_or_priml() -> None:
+def test_runtime_session_env_is_empty_without_a_target() -> None:
     assert runtime_session_env(_prepared_run()) == {}
 
 
@@ -62,32 +59,32 @@ def test_runtime_session_env_uses_the_selected_trax_invocation() -> None:
     env = runtime_session_env(replace(_prepared_run(), selected_target=made))
 
     assert env["TRAX_EXECUTABLE"] == made.trax_invocation()
-    assert "PRIML_RESULT_RUNNER" not in env
 
 
-def test_runtime_session_env_builds_the_priml_runner() -> None:
-    priml = NativeCheckout.Config()
-    priml.owner = "priml"
-    priml.revision = "local"
-    made = priml.make()
-    made.repository = Path("/repo/priml")
-    made.python = Path("/usr/bin/python3")
+def test_runtime_session_env_names_the_chosen_checkouts() -> None:
+    env = runtime_session_env(
+        replace(
+            _prepared_run(),
+            native_repositories={
+                "priml": Path("/priml"),
+                "wesearch": Path("/wesearch"),
+            },
+        ),
+    )
 
-    env = runtime_session_env(replace(_prepared_run(), native_runtimes={"priml": made}))
-
-    assert env["PRIML_RESULT_RUNNER"].endswith("-m priml")
-    assert "/repo/priml" in env["PRIML_RESULT_RUNNER"]
+    assert env["PRIML_REPO"] == "/priml"
+    assert env["WESEARCH_REPO"] == "/wesearch"
 
 
-def test_runtime_session_env_requires_a_priml_interpreter() -> None:
-    priml = NativeCheckout.Config()
-    priml.owner = "priml"
-    priml.revision = "local"
+def test_checkout_pythonpath_names_sagent_then_wesearch(tmp_path: Path) -> None:
+    sagent = tmp_path / "sagent"
+    wesearch = tmp_path / "wesearch"
+    sagent.mkdir()
+    wesearch.mkdir()
 
-    with pytest.raises(ValueError, match="python or executable"):
-        runtime_session_env(
-            replace(_prepared_run(), native_runtimes={"priml": priml.make()})
-        )
+    path = checkout_pythonpath({"sagent": sagent, "wesearch": wesearch})
+
+    assert path.split(":")[:2] == [str(sagent.resolve()), str(wesearch.resolve())]
 
 
 if __name__ == "__main__":

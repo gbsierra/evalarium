@@ -1,10 +1,16 @@
-"""Configgle definitions for native integration bindings."""
+"""Configgle definitions for evaluations."""
 
-from evalarium.experimental.gabriel.evals.core.definition.integrations import (
-    IntegrationBinding,
+from evalarium.experimental.gabriel.evals.core.definition.evaluation import (
+    Evaluation,
+)
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    Collector,
+    Executor,
 )
 
 
 __all__ = [
-    "IntegrationBinding",
+    "Collector",
+    "Evaluation",
+    "Executor",
 ]

@@ -170,12 +170,6 @@ NATIVE_SKILLS: Final[dict[str, NativeSkill]] = {
     )
 }
 
-LIBRARY_SKILLS: Final[tuple[str, ...]] = (
-    "evalarium",
-    "evalarium-evaluation",
-    "evalarium-record",
-)
-
 
 def native_skill(name: str) -> NativeSkill:
     """Return the native skill named ``name``."""
@@ -197,19 +191,9 @@ def required_native_skills(names: tuple[str, ...]) -> tuple[NativeSkill, ...]:
     return tuple(native_skill(name) for name in wanted)
 
 
-def github_url(skill: NativeSkill) -> str:
-    """Return the GitHub ``main`` raw URL for one native skill file."""
-    return (
-        "https://raw.githubusercontent.com/rekursiv-ai/"
-        f"{skill.repo}/{skill.revision}/{skill.source_path}"
-    )
-
-
 __all__ = [
-    "LIBRARY_SKILLS",
     "NATIVE_SKILLS",
     "NativeSkill",
-    "github_url",
     "native_skill",
     "required_native_skills",
 ]

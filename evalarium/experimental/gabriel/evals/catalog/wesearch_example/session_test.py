@@ -2,36 +2,32 @@
 
 from pathlib import Path
 
+from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments import (
+    wcxb,
+)
 from evalarium.experimental.gabriel.evals.catalog.wesearch_example.session import (
     PROOF_CASE_IDS,
     QUESTIONS_PATH,
-    wcxb_session_env,
 )
-from evalarium.experimental.gabriel.evals.core.execution.prepared_run import PreparedRun
+from evalarium.experimental.gabriel.evals.core.execution.launch import (
+    stamp_run_identity,
+)
+from evalarium.experimental.gabriel.evals.core.execution.prepared_run import prepare_run
 
 
-def test_wcxb_session_env_declares_per_case_result_dir(tmp_path: Path) -> None:
-    prepared_run = PreparedRun(
-        campaigns={},
-        run_id="r",
-        output_dir=tmp_path,
-        rendered_prompt="p",
-        prompt_sources=("a.md",),
-        prompt_sha256=None,
-        skill_sources=(),
-        skill_digests={},
-        launcher_env={},
-        session_env={},
-        timeout_seconds=None,
-        native_revisions={},
-        selected_target=None,
+def test_wcxb_prepare_run_declares_per_case_result_dir(tmp_path: Path) -> None:
+    config = wcxb()
+    stamp_run_identity(
+        config,
+        "evalarium.experimental.gabriel.evals.catalog."
+        "wesearch_example.experiments.wcxb",
     )
-    env = wcxb_session_env(prepared_run)
-    result_dir = tmp_path / "wcxb-pages"
-    assert env["WESEARCH_CASE_IDS"] == PROOF_CASE_IDS
+    prepared_run = prepare_run(config.make(), run_id="r", output_dir=tmp_path)
+    result_dir = prepared_run.output_dir / "wcxb-pages"
+    assert prepared_run.session_env["WESEARCH_CASE_IDS"] == PROOF_CASE_IDS
     assert PROOF_CASE_IDS == "2869,0361,0537"
-    assert env["WESEARCH_QUESTIONS_PATH"] == str(QUESTIONS_PATH)
-    assert env["WESEARCH_RESULT_DIR"] == str(result_dir)
+    assert prepared_run.session_env["WESEARCH_QUESTIONS_PATH"] == str(QUESTIONS_PATH)
+    assert prepared_run.session_env["WESEARCH_RESULT_DIR"] == str(result_dir)
     assert result_dir.is_dir()
 
 

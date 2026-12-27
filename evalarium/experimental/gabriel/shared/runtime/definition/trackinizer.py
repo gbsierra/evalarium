@@ -1,4 +1,4 @@
-"""Trackinizer graph, restore, export, and local deployment declared by an evaluation."""
+"""Trackinizer graph, restore, export, phases, and local deployment declared by an evaluation."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer_graph 
 
 
 class Trackinizer:
-    """Graph destination, restore, export, readiness, and local deployment."""
+    """Graph destination, restore, export, phases, readiness, and local deployment."""
 
     class Config(Fig["Trackinizer"]):
         graph: Makeable[TrackinizerGraph] | None = None
@@ -31,6 +31,10 @@ class Trackinizer:
         """Optional immutable graph export restored before server start."""
         final_export: bool = False
         """Whether to export the final graph after execution completes."""
+        phases: tuple[str, ...] = ()
+        """Trackinizer phases requested around native execution."""
+        adapter_factory: Makeable[object] | None = None
+        """Optional Trackinizer adapter. None builds the default adapter."""
         deployment: Makeable[TrackinizerDeployment] = field(
             default_factory=TrackinizerDeployment.Config,
         )
@@ -56,6 +60,8 @@ class Trackinizer:
         self.readiness_min_rows = config.readiness_min_rows
         self.initial_export = config.initial_export
         self.final_export = config.final_export
+        self.phases = tuple(config.phases)
+        self.adapter_factory = config.adapter_factory
         self.deployment = config.deployment.make()
 
 

@@ -20,4 +20,4 @@ mechanics remain in [`../campaigns/core/`](../campaigns/core/) and benchmark
 mechanics remain in [`../benchmarks/core/`](../benchmarks/core/).
 
 Launch and comparison instructions for agents are in
-[`skills/evalarium-evaluation/SKILL.md`](../skills/evalarium-evaluation/SKILL.md).
+[`skills/catalog/evalarium-evaluation/SKILL.md`](../skills/catalog/evalarium-evaluation/SKILL.md).

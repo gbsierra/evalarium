@@ -36,7 +36,13 @@ def test_run_records_round_trip_and_write(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("statuses", "expected"),
-    [([], "incomplete"), (["dry_run"], "dry_run"), (["complete", "dry_run"], "complete"), (["failed"], "failed"), (["partial"], "incomplete")],
+    [
+        ([], "incomplete"),
+        (["dry_run"], "dry_run"),
+        (["complete", "dry_run"], "complete"),
+        (["failed"], "failed"),
+        (["partial"], "incomplete"),
+    ],
 )
 def test_aggregate_status(statuses: list[str], expected: str) -> None:
     assert aggregate_status(tuple(_run(status) for status in statuses)) == expected

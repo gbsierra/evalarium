@@ -13,9 +13,9 @@ run an unrelated Python module, or use another graph.
 
 Inspect the graph and select a parent recipe, then propose a real child
 change with a prediction. Implement the child in the assigned PriML
-workspace using native Configgle/PriML typed configuration or code. Run it through the native PriML launcher
-`{{PRIML_RESULT_RUNNER}}` with the dotted child factory, any `--override` values,
-and `--result-output` pointing to a unique output JSON path.
+checkout using native Configgle/PriML typed configuration or code. Follow
+the `priml` skill to run the dotted child factory, and pass `--result-output`
+pointing to a unique output JSON path.
 Record the parent, exact source revision, proposed change, command, complete
 output path, native result, and failure details. Do not invent metrics.
 

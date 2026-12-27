@@ -14,7 +14,7 @@ When the job is to run or compare evaluations, also invoke
 `evalarium-evaluation`. When Sagent is recording an Evalarium run in
 Trackinizer, also invoke `evalarium-record`.
 
-Skill layers and ownership are in [`README.md`](../README.md).
+Skill layers and ownership are in [`README.md`](../../README.md).
 
 ## 0. Principles
 
@@ -64,7 +64,8 @@ evalarium/experimental/gabriel/
   evals/catalog/      concrete evaluation protocols
   shared/runtime/     Configgle launch settings and local runtime loading
   shared/prompts/     prompt types, renderer, and shared blocks
-  skills/             Evalarium library skills
+  skills/core/        native catalog, download, and session install
+  skills/catalog/     Evalarium SKILL.md files
 ```
 
 - New procedure wording, skills, or inputs → `campaigns/catalog/<name>/`
@@ -136,9 +137,8 @@ A fork calls the named parent and changes one thing:
 def systemone() -> Evaluation.Config:
     """AirCopBench campaign with the native System One integration enabled."""
     evaluation = baseline()
-    sys1 = IntegrationBinding.Config()
-    sys1.name = "trackinizer.systemone"
-    evaluation.integrations = [sys1]
+    runtime = evaluation.runtime
+    runtime.knowop.session_environment["SYSTEMONE_ENABLED"] = "1"
     return evaluation
 ```
 
@@ -146,12 +146,13 @@ def systemone() -> Evaluation.Config:
 - Launch fills `name` from the catalog package and factory, such as
   `systemone_aircopbench.baseline`. An explicit `name` wins.
 - `campaigns` and `benchmarks` are named compositions.
-- `runtime` owns declared launch settings, including the execution budget and `runtime.trackinizer` for the graph, restore, export, and local deployment. Machine paths overlay at launch from `runtime.local.json`.
+- `runtime` owns declared launch settings, including the execution budget and `runtime.trackinizer` for the graph, restore, export, and local deployment. Machine paths overlay at launch from that evaluation's local runtime file.
 - `executor` launches Sagent work, with or without a campaign. A Sagent evaluation must set one.
 - `collector` turns native artifacts into measured metrics.
 - `prompt` is the evaluation prompt. Live Sagent evals declare the native
   skills launch provides so Sagent records the outer evaluation.
-- `integrations` enable optional native add-ons.
+- `runtime.knowop.session_environment` holds static session values.
+  `session_paths` names run directories created under the output dir.
 
 There is no treatment list in evaluation core. Each arm is a complete
 factory.

@@ -27,6 +27,7 @@ def test_grouped_runtime_manifest_loads_nested_targets(tmp_path: Path) -> None:
                     "profile": "127.0.0.1-8790",
                 },
                 "priml": {"repository": "/priml", "revision": "abc123"},
+                "wesearch": {"repository": "/wesearch"},
                 "trackinizer": {
                     "baseline": {"repository": "/trackinizer-baseline"},
                 },
@@ -43,6 +44,7 @@ def test_grouped_runtime_manifest_loads_nested_targets(tmp_path: Path) -> None:
     assert data.knowop.profile == "127.0.0.1-8790"
     assert data.priml.repository == "/priml"
     assert data.priml.revision == "abc123"
+    assert data.wesearch.repository == "/wesearch"
     assert data.trackinizer["baseline"].repository == "/trackinizer-baseline"
     assert data.values == {"Custom": "3"}
 

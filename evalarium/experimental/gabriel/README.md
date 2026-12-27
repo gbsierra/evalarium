@@ -18,8 +18,9 @@ shared/
   runtime/       shared launch/runtime configuration
   prompts/       shared prompt assets
   validation/    factory and manifest validation
-  skills/        native skill download and session provision
-skills/          Evalarium library skills
+skills/
+  core/          native catalog, download, and session provision
+  catalog/       Evalarium SKILL.md files
 ```
 
 ## Ownership
@@ -29,19 +30,20 @@ skills/          Evalarium library skills
 - `evals/` composes campaigns and/or benchmarks, keeps local receipts for
   measurement and comparison, and relies on Sagent to record scientific
   history in Trackinizer.
-- `shared/` holds reusable helpers, launch settings, prompts, validation,
-  and native skill download. Validation checks that Configgle factories and
+- `shared/` holds reusable helpers, launch settings, prompts, and
+  validation. Validation checks that Configgle factories and
   benchmark manifests build without launching expensive workloads.
-- `skills/` holds the Evalarium library skills.
+- `skills/` holds Evalarium catalog skills and the native download and
+  session install used at launch.
 
 The core packages are Evalarium-specific experimental building blocks. They do
 not define PriML, Sagent, KnowOp, or Trackinizer; those systems remain owners of
 their native execution and data models.
 
 Agents using or editing this tree should invoke the Evalarium skills in
-[`skills/evalarium/SKILL.md`](skills/evalarium/SKILL.md),
-[`skills/evalarium-evaluation/SKILL.md`](skills/evalarium-evaluation/SKILL.md),
-and [`skills/evalarium-record/SKILL.md`](skills/evalarium-record/SKILL.md).
+[`skills/catalog/evalarium/SKILL.md`](skills/catalog/evalarium/SKILL.md),
+[`skills/catalog/evalarium-evaluation/SKILL.md`](skills/catalog/evalarium-evaluation/SKILL.md),
+and [`skills/catalog/evalarium-record/SKILL.md`](skills/catalog/evalarium-record/SKILL.md).
 
 ## Checks
 

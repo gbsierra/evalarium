@@ -10,11 +10,12 @@ from treekle import PlainTree, json_loads
 import pytest
 
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.evals.core.execution import launch
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.launch import (
     apply_local_machine_paths,
+    apply_local_runtime,
     evaluation_from_factory,
     main,
     run_factory,
@@ -25,7 +26,6 @@ from evalarium.experimental.gabriel.evals.core.execution.results import (
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
     KnowOpSession,
-    NativeCheckout,
     TrackinizerGraph,
     load_local_runtime,
 )
@@ -33,6 +33,10 @@ from evalarium.experimental.gabriel.shared.runtime import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+        PreparedRun,
+    )
 
 
 _HERE = "evalarium.experimental.gabriel.evals.core.execution.launch_test"
@@ -48,22 +52,22 @@ class NoOpExecutor:
         note: str = "No native work submitted."
         """Diagnostic message recorded on the result."""
 
+    launches_sagent = True
+
     def __init__(self, config: Config) -> None:
         self.status = config.status
         self.note = config.note
 
     def execute(
         self,
-        eval_run: Evaluation,
+        prepared_run: PreparedRun,
         *,
         run_id: str,
-        prepared_run: object | None = None,
     ) -> ExecutionResult:
         """Return a configured result without invoking native tools."""
-        del prepared_run
         return ExecutionResult(
             status=self.status,
-            diagnostics={"note": self.note, "evaluation": eval_run.name},
+            diagnostics={"note": self.note, "evaluation": prepared_run.run_id},
             run_id=run_id,
         )
 
@@ -112,14 +116,9 @@ def not_an_evaluation() -> KnowOpSession.Config:
 
 
 def native_evaluation() -> Evaluation.Config:
-    """Return an evaluation with native runtimes and a named target."""
+    """Return an evaluation with a named Trackinizer target."""
     config = evaluation()
     runtime = EvaluationRuntime.Config()
-    for owner in ("knowop", "sagent", "priml", "baseline"):
-        native = NativeCheckout.Config()
-        native.owner = owner
-        native.revision = "declared"
-        runtime.native_runtimes[owner] = native
     config.runtime = runtime
     target = TrackinizerGraph.Config()
     target.name = "baseline"
@@ -407,8 +406,6 @@ def test_a_local_scratch_dir_becomes_the_output_dir(tmp_path: Path) -> None:
 
 def test_local_runtime_overlays_native_and_target_paths(tmp_path: Path) -> None:
     knowop_repo = tmp_path / "knowop"
-    sagent_python = tmp_path / "sagent-python"
-    priml_exec = tmp_path / "priml-bin"
     trackinizer_repo = tmp_path / "trackinizer"
     local = tmp_path / "runtime.local.json"
     local.write_text(
@@ -423,16 +420,12 @@ def test_local_runtime_overlays_native_and_target_paths(tmp_path: Path) -> None:
                 },
                 "sagent": {
                     "repository": str(tmp_path / "sagent"),
-                    "python": str(sagent_python),
+                    "python": str(tmp_path / "sagent-python"),
                     "executable": str(tmp_path / "sagent-bin"),
                     "revision": "sagent-rev",
                 },
-                "priml": {
-                    "repository": str(tmp_path / "priml"),
-                    "python": str(tmp_path / "priml-python"),
-                    "executable": str(priml_exec),
-                    "revision": "priml-rev",
-                },
+                "priml": {"repository": str(tmp_path / "priml")},
+                "wesearch": {"repository": str(tmp_path / "wesearch")},
                 "trackinizer": {
                     "baseline": {
                         "repository": str(trackinizer_repo),
@@ -447,20 +440,16 @@ def test_local_runtime_overlays_native_and_target_paths(tmp_path: Path) -> None:
     )
 
     config = native_evaluation()
-    launch._apply_local_runtime(config, load_local_runtime(local))
+    apply_local_runtime(config, load_local_runtime(local))
     made = Evaluation(config)
     apply_local_machine_paths(made, load_local_runtime(local))
 
-    knowop = made.runtime.native_runtimes["knowop"]
-    sagent = made.runtime.native_runtimes["sagent"]
-    priml = made.runtime.native_runtimes["priml"]
     target = made.runtime.trackinizer.graph
-    assert knowop.repository == knowop_repo.resolve()
-    assert sagent.python == sagent_python.resolve()
-    assert priml.executable == priml_exec.resolve()
-    assert knowop.revision == "knowop-rev"
-    assert sagent.revision == "sagent-rev"
-    assert priml.revision == "priml-rev"
+    assert made.runtime.repositories["knowop"] == knowop_repo.resolve()
+    assert made.runtime.repositories["sagent"] == (tmp_path / "sagent").resolve()
+    assert made.runtime.repositories["priml"] == (tmp_path / "priml").resolve()
+    assert made.runtime.repositories["wesearch"] == (tmp_path / "wesearch").resolve()
+    assert made.runtime.repositories["trackinizer"] == trackinizer_repo.resolve()
     assert target is not None
     assert target.repository == trackinizer_repo.resolve()
     assert target.revision == "trackinizer-rev"

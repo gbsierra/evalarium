@@ -15,11 +15,6 @@ class KnowOpSession:
         profile: str = ""
         """KnowOp profile name (e.g. 'alpha.knowop.ai')."""
 
-        filesystem_scope: str = ""
-        """Filesystem isolation scope declared for the session."""
-        network_scope: str = ""
-        """Network isolation scope declared for the session."""
-
         session_environment: MutableMapping[str, str] = field(
             default_factory=dict[str, str],
         )
@@ -31,8 +26,6 @@ class KnowOpSession:
     def __init__(self, config: Config) -> None:
         self.config = config
         self.profile = config.profile
-        self.filesystem_scope = config.filesystem_scope
-        self.network_scope = config.network_scope
         self.session_environment = dict(config.session_environment)
         self.connection_check = config.connection_check
         self.host = ""

@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import json
 import os
-import sys
 
 import pytest
 
@@ -24,20 +24,26 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinize
 from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
     KnowOpExecutor,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.preflight import (
-    DeploymentPreflightError,
+from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
+    bind_trackinizer_adapter,
+    prepare_run,
 )
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import Evaluation
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
     ExecutionBudget,
     KnowOpSession,
-    NativeCheckout,
     Trackinizer,
     TrackinizerGraph,
 )
-from evalarium.experimental.gabriel.shared.skills.provide import ProvidedSkills
+from evalarium.experimental.gabriel.skills.core.provide import ProvidedSkills
+
+
+if TYPE_CHECKING:
+    from evalarium.experimental.gabriel.evals.core.execution.results import (
+        ExecutionResult,
+    )
 
 
 def _evaluation(
@@ -65,14 +71,12 @@ def _evaluation(
     if evaluation.target is not None and evaluation.target.service_key_name == "key":
         evaluation.target.service_key_dir = tmp_path
         evaluation.target.url = "https://trackinizer.example"
+    bind_trackinizer_adapter(evaluation)
+    if evaluation.target is not None and evaluation.target.service_key_name == "key":
         trackinizer_adapter = evaluation.trackinizer_adapter
         deployment = getattr(trackinizer_adapter, "deployment", None)
         if deployment is not None:
             deployment.url = evaluation.target.url
-    for native in evaluation.runtime.native_runtimes.values():
-        if native.repository is None:
-            native.repository = tmp_path
-            native.python = Path(sys.executable)
     for name, value in _KNOWOP_MACHINE_BY_RUNTIME.get(id(runtime_config), {}).items():
         setattr(evaluation.runtime.knowop, name, value)
     return evaluation
@@ -139,8 +143,9 @@ def _install_knowop(monkeypatch: pytest.MonkeyPatch) -> _KnowOp:
         native_skills: tuple[str, ...],
         campaign_skill_paths: tuple[Path, ...] = (),
         remote_cwd: str = "",
+        repositories: object = None,
     ) -> ProvidedSkills:
-        del native_skills, remote_cwd
+        del native_skills, remote_cwd, repositories
         return ProvidedSkills(
             skills_dir=output_dir / ".sagent" / "skills",
             sources=tuple(str(path) for path in campaign_skill_paths),
@@ -149,6 +154,16 @@ def _install_knowop(monkeypatch: pytest.MonkeyPatch) -> _KnowOp:
 
     monkeypatch.setattr(executor, "provide_session_skills", fake_provide)
     return fake
+
+
+def _run(
+    executor: KnowOpExecutor,
+    evaluation: Evaluation,
+    *,
+    run_id: str = "r",
+) -> ExecutionResult:
+    """Prepare the evaluation and execute that prepared run."""
+    return executor.execute(prepare_run(evaluation, run_id=run_id), run_id=run_id)
 
 
 def _executor(**fields: object) -> KnowOpExecutor:
@@ -164,11 +179,32 @@ def test_the_default_initial_prompt_starts_the_session(
 ) -> None:
     fake = _install_knowop(monkeypatch)
 
-    _executor().execute(_evaluation(tmp_path), run_id="r")
+    _run(_executor(), _evaluation(tmp_path), run_id="r")
 
     assert fake.specs[0].initial_prompt == (
         "Follow the evaluation instructions in the system prompt."
     )
+
+
+def test_named_checkouts_join_the_launcher_pythonpath(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _install_knowop(monkeypatch)
+    evaluation = _evaluation(tmp_path)
+    sagent = tmp_path / "sagent"
+    wesearch = tmp_path / "wesearch"
+    sagent.mkdir()
+    wesearch.mkdir()
+    evaluation.runtime.repositories["sagent"] = sagent
+    evaluation.runtime.repositories["wesearch"] = wesearch
+
+    _run(_executor(), evaluation, run_id="r")
+
+    environment = fake.specs[0].environment
+    assert environment is not None
+    pythonpath = environment["PYTHONPATH"].split(os.pathsep)
+    assert pythonpath[:2] == [str(sagent.resolve()), str(wesearch.resolve())]
 
 
 def _target(tmp_path: Path) -> TrackinizerGraph.Config:
@@ -180,17 +216,6 @@ def _target(tmp_path: Path) -> TrackinizerGraph.Config:
     return target
 
 
-def _native_knowop(
-    *,
-    capabilities: tuple[str, ...],
-) -> NativeCheckout.Config:
-    native = NativeCheckout.Config()
-    native.owner = "knowop"
-    native.revision = "r"
-    native.capabilities = capabilities
-    return native
-
-
 def test_a_managed_remote_session_runs_against_its_target(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -199,13 +224,8 @@ def test_a_managed_remote_session_runs_against_its_target(
     runtime = EvaluationRuntime.Config()
     knowop = KnowOpSession.Config()
     knowop.profile = "p"
-    knowop.network_scope = "routable"
-    knowop.filesystem_scope = "shared"
     knowop.session_environment["S"] = "1"
     runtime.knowop = knowop
-    runtime.native_runtimes["knowop"] = _native_knowop(
-        capabilities=("knowop.process_environment.v1",),
-    )
     budget = ExecutionBudget.Config()
     budget.time_limit = "60"
     budget.max_cost_usd = 2.5
@@ -214,7 +234,6 @@ def test_a_managed_remote_session_runs_against_its_target(
     prompt_path.write_text("P", encoding="utf-8")
     prompt = Prompt.Config()
     prompt.blocks["prompt"] = prompt_path
-    campaign.prompt = prompt
     campaign.skills = (tmp_path / "s.md",)
     target = _target(tmp_path)
     evaluation = _evaluation(
@@ -224,6 +243,7 @@ def test_a_managed_remote_session_runs_against_its_target(
         target=target,
         budget=budget,
     )
+    evaluation.prompt = prompt.make()
     evaluation.runtime.knowop.host = "h"
     evaluation.runtime.knowop.remote_cwd = "/srv/run"
     evaluation.runtime.knowop.manage_host = True
@@ -238,11 +258,13 @@ def test_a_managed_remote_session_runs_against_its_target(
         result_path=Path("/srv/run/result.json"),
     )
     run_id = "run-12345678"
-    prepared_run = evaluation.prepare_run(
-        run_id=run_id, native_revisions={"knowop": "r"}
+    prepared_run = prepare_run(
+        evaluation,
+        run_id=run_id,
+        native_revisions={"knowop": "r"},
     )
 
-    result = executor.execute(evaluation, run_id=run_id, prepared_run=prepared_run)
+    result = executor.execute(prepared_run, run_id=run_id)
 
     run_dir = tmp_path / "out/eval/eval" / run_id
     assert (result.status, result.run_id) == ("complete", run_id)
@@ -312,7 +334,7 @@ def test_a_local_session_runs_in_the_declared_directory(
     evaluation = _evaluation(tmp_path)
     executor = _executor() if cwd is None else _executor(cwd=cwd)
 
-    executor.execute(evaluation, run_id="r")
+    _run(executor, evaluation, run_id="r")
 
     spec = fake.specs[0]
     expected = tmp_path / "out/eval/eval" / "r" if use_run_dir else cwd
@@ -330,7 +352,7 @@ def test_an_executor_directory_overrides_the_runtime_ones(
     evaluation = _evaluation(tmp_path)
     executor = _executor(cwd=tmp_path, knowop=Path("ko"))
 
-    executor.execute(evaluation, run_id="r")
+    _run(executor, evaluation, run_id="r")
 
     assert (fake.specs[0].cwd, fake.specs[0].knowop) == (tmp_path, Path("ko"))
 
@@ -343,7 +365,7 @@ def test_a_submitted_session_is_not_awaited(
     evaluation = _evaluation(tmp_path)
     executor = _executor(submit_only=True)
 
-    result = executor.execute(evaluation, run_id="r")
+    result = _run(executor, evaluation, run_id="r")
 
     assert result.status == "submitted"
     assert result.diagnostics == {"returncode": 0, "waited": False}
@@ -358,7 +380,7 @@ def test_a_session_without_an_id_failed(
     evaluation = _evaluation(tmp_path)
     executor = _executor()
 
-    result = executor.execute(evaluation, run_id="r")
+    result = _run(executor, evaluation, run_id="r")
 
     assert (result.status, result.run_id) == ("failed", "r")
     assert result.failure_reason == "KnowOp completed without returning a session id"
@@ -401,10 +423,6 @@ def _knowop_runtime(**fields: object) -> EvaluationRuntime.Config:
             _knowop_runtime(manage_host=True, profile="p"),
             "ValueError: managed KnowOp host requires knowop_host and knowop_profile",
         ),
-        (
-            _knowop_runtime(session_environment_mode="native"),
-            "RuntimeError: native session environment requires a pinned KnowOp runtime",
-        ),
     ],
 )
 def test_an_unusable_session_setup_is_a_failed_result(
@@ -417,28 +435,10 @@ def test_an_unusable_session_setup_is_a_failed_result(
     evaluation = _evaluation(tmp_path, runtime=runtime)
     executor = _executor()
 
-    result = executor.execute(evaluation, run_id="r")
+    result = _run(executor, evaluation, run_id="r")
 
     assert (result.status, result.failure_reason) == ("failed", message)
     assert result.run_id == "r"
-    assert fake.specs == []
-
-
-def test_a_native_session_environment_needs_the_runtime_capability(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = _install_knowop(monkeypatch)
-    runtime = _knowop_runtime(session_environment_mode="native")
-    runtime.native_runtimes["knowop"] = _native_knowop(capabilities=())
-    evaluation = _evaluation(tmp_path, runtime=runtime)
-
-    result = _executor().execute(evaluation, run_id="r")
-
-    assert result.failure_reason == (
-        "RuntimeError: KnowOp runtime is missing required capabilities: "
-        "knowop.process_environment.v1"
-    )
     assert fake.specs == []
 
 
@@ -455,7 +455,7 @@ def test_typed_knowop_runtime_places_the_session(
     evaluation.runtime.knowop.remote_cwd = "/srv/v"
     evaluation.runtime.knowop.placement = "host"
 
-    _executor(cwd=Path("/c")).execute(evaluation, run_id="r")
+    _run(_executor(cwd=Path("/c")), evaluation, run_id="r")
 
     spec = fake.specs[0]
     assert (spec.profile, spec.host, spec.remote_cwd) == ("vp", "vh", "/srv/v")
@@ -463,51 +463,17 @@ def test_typed_knowop_runtime_places_the_session(
     assert spec.check_connection
 
 
-def _loopback_runtime(network_scope: str) -> EvaluationRuntime.Config:
-    return _knowop_runtime(host="h", remote_cwd="/srv", network_scope=network_scope)
-
-
-def _loopback_target() -> TrackinizerGraph.Config:
-    target = TrackinizerGraph.Config()
-    target.name = "t"
-    return target
-
-
-def test_a_remote_session_cannot_reach_an_undeclared_loopback_target(
+def test_a_remote_session_needs_a_host_side_cwd(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = _install_knowop(monkeypatch)
-    evaluation = _evaluation(
-        tmp_path,
-        runtime=_loopback_runtime(""),
-        target=_loopback_target(),
-    )
-    assert evaluation.target is not None
-    evaluation.target.url = "http://127.0.0.1:1"
+    evaluation = _evaluation(tmp_path, runtime=_knowop_runtime(host="h"))
 
-    with pytest.raises(DeploymentPreflightError):
-        _executor().execute(evaluation, run_id="r")
+    with pytest.raises(ValueError, match="host-side cwd"):
+        _run(_executor(), evaluation, run_id="r")
 
     assert fake.specs == []
-
-
-def test_a_declared_loopback_scope_lets_a_remote_session_reach_its_target(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = _install_knowop(monkeypatch)
-    evaluation = _evaluation(
-        tmp_path,
-        runtime=_loopback_runtime("loopback"),
-        target=_loopback_target(),
-    )
-    assert evaluation.target is not None
-    evaluation.target.url = "http://127.0.0.1:1"
-
-    _executor().execute(evaluation, run_id="r")
-
-    assert fake.specs[0].host == "h"
 
 
 def test_a_fractional_time_limit_is_rejected(
@@ -520,7 +486,7 @@ def test_a_fractional_time_limit_is_rejected(
     evaluation = _evaluation(tmp_path, budget=budget)
     executor = _executor()
 
-    result = executor.execute(evaluation, run_id="r")
+    result = _run(executor, evaluation, run_id="r")
 
     assert result.failure_reason == (
         "ValueError: KnowOp time limits must be whole seconds"
@@ -537,7 +503,7 @@ def test_a_budgeted_wait_bounds_the_session(
     evaluation = _evaluation(tmp_path, budget=budget)
     executor = _executor(connection_check=True)
 
-    executor.execute(evaluation, run_id="r")
+    _run(executor, evaluation, run_id="r")
 
     assert fake.specs[0].timeout_seconds == 30.0
     assert fake.specs[0].check_connection
@@ -561,7 +527,7 @@ def _prompt(
         budget=budget,
     )
     executor = _executor()
-    executor.execute(evaluation, run_id="r")
+    _run(executor, evaluation, run_id="r")
     return fake.specs[0].system_prompt
 
 
@@ -617,7 +583,7 @@ def test_a_bare_system_prompt_states_the_defaults(
 ) -> None:
     fake = _install_knowop(monkeypatch)
 
-    _executor().execute(_evaluation(tmp_path), run_id="r")
+    _run(_executor(), _evaluation(tmp_path), run_id="r")
 
     spec = fake.specs[0]
     assert (spec.knowop, spec.trax, spec.time_limit) == (Path("knowop"), None, "")
@@ -653,7 +619,6 @@ def test_the_system_prompt_states_every_authoritative_value(
     prompt_path.write_text("P {{RUN}} {{OTHER}}", encoding="utf-8")
     prompt = Prompt.Config()
     prompt.blocks["prompt"] = prompt_path
-    campaign.prompt = prompt
     manifest = tmp_path / "inputs.json"
     evaluation = _evaluation(
         tmp_path,
@@ -662,11 +627,13 @@ def test_the_system_prompt_states_every_authoritative_value(
         target=target,
         budget=budget,
     )
+    evaluation.prompt = prompt.make()
     evaluation.runtime.knowop.placement = evaluation_placement
     assert evaluation.target is not None
     evaluation.target.url = url
 
-    _executor(knowop=Path("/opt/ko"), result_path=Path("/r.json")).execute(
+    _run(
+        _executor(knowop=Path("/opt/ko"), result_path=Path("/r.json")),
         evaluation,
         run_id="r",
     )

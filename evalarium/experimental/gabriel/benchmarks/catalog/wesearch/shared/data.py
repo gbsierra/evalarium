@@ -46,8 +46,14 @@ def find_asset(component: str, *relative: str) -> Path | None:
     return None
 
 
-def ensure_wesearch_on_path() -> Path | None:
+def ensure_wesearch_on_path(repository: str | Path | None = None) -> Path | None:
     """Put an already-present WeSearch checkout on ``sys.path`` when needed."""
+    if repository:
+        resolved = Path(repository).expanduser().resolve()
+        if not resolved.is_dir():
+            return None
+        _load_wesearch_checkout(resolved)
+        return resolved
     explicit = os.environ.get("WESEARCH_REPO", "").strip()
     candidates: list[Path] = []
     if explicit:
@@ -57,8 +63,7 @@ def ensure_wesearch_on_path() -> Path | None:
         resolved = path.resolve()
         if not resolved.is_dir():
             continue
-        _prepend(resolved)
-        _prepend_venv_packages(resolved)
+        _load_wesearch_checkout(resolved)
         return resolved
     return None
 
@@ -99,10 +104,37 @@ def _operator_home() -> Path:
     return Path(pwd.getpwuid(os.getuid()).pw_dir)
 
 
+def _load_wesearch_checkout(repository: Path) -> None:
+    """Import ``repository`` next, dropping a WeSearch loaded from elsewhere."""
+    _unload_other_wesearch(repository)
+    _prepend(repository)
+    _prepend_venv_packages(repository)
+
+
+def _unload_other_wesearch(repository: Path) -> None:
+    """Drop imported WeSearch modules that did not come from ``repository``."""
+    loaded = sys.modules.get("wesearch")
+    origin = None if loaded is None else loaded.__file__
+    if origin is not None:
+        try:
+            Path(origin).resolve().relative_to(repository)
+        except ValueError:
+            pass
+        else:
+            return
+    for name in [
+        module
+        for module in sys.modules
+        if module == "wesearch" or module.startswith("wesearch.")
+    ]:
+        del sys.modules[name]
+
+
 def _prepend(path: Path) -> None:
     text = str(path)
-    if text not in sys.path:
-        sys.path.insert(0, text)
+    if text in sys.path:
+        sys.path.remove(text)
+    sys.path.insert(0, text)
 
 
 def _prepend_venv_packages(repo: Path) -> None:

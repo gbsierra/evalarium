@@ -16,6 +16,7 @@ from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Ca
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.environment import (
     TrackinizerAdapter,
 )
+from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
 )
@@ -24,7 +25,14 @@ from evalarium.experimental.gabriel.evals.core.execution.benchmark_test import (
     FakePanelEvaluator,
     FakePanelExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
+    run_evaluation,
+    validate_evaluation,
+)
+from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
+    bind_trackinizer_adapter,
+    prepare_run,
+)
 from evalarium.experimental.gabriel.evals.core.execution.results import (
     ExecutionResult,
 )
@@ -33,12 +41,17 @@ from evalarium.experimental.gabriel.shared.lib.files import sha256
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
+    Trackinizer,
     TrackinizerGraph,
 )
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+        PreparedRun,
+    )
 
 
 class NoOpExecutor:
@@ -51,22 +64,22 @@ class NoOpExecutor:
         note: str = "No native work submitted."
         """Diagnostic message recorded on the result."""
 
+    launches_sagent = True
+
     def __init__(self, config: Config) -> None:
         self.status = config.status
         self.note = config.note
 
     def execute(
         self,
-        eval_run: Evaluation,
+        prepared_run: PreparedRun,
         *,
         run_id: str,
-        prepared_run: object | None = None,
     ) -> ExecutionResult:
         """Return a configured result without invoking native tools."""
-        del prepared_run
         return ExecutionResult(
             status=self.status,
-            diagnostics={"note": self.note, "evaluation": eval_run.name},
+            diagnostics={"note": self.note, "evaluation": prepared_run.run_id},
             run_id=run_id,
         )
 
@@ -83,8 +96,8 @@ def _config(name: str) -> Evaluation.Config:
 
 def test_one_complete_evaluation_runs() -> None:
     evaluation = Evaluation(_config("one"))
-    assert evaluation.prepare_run(run_id="check").run_id == "check"
-    receipt = evaluation.run(run_id="run")
+    assert prepare_run(evaluation, run_id="check").run_id == "check"
+    receipt = run_evaluation(evaluation, run_id="run")
     assert receipt.eval_id == "one"
     assert receipt.status == "complete"
 
@@ -111,6 +124,34 @@ def test_runner_repetitions_are_explicit() -> None:
 def test_runner_rejects_non_positive_repetitions() -> None:
     with pytest.raises(ValueError, match="positive"):
         EvaluationRunner.run((_config("one"),), repetitions=0)
+
+
+def test_runner_applies_one_local_runtime_per_evaluation(tmp_path: Path) -> None:
+    local = tmp_path / "candidate.local.json"
+    priml = tmp_path / "priml-candidate"
+    local.write_text(
+        json.dumps({"priml": {"repository": str(priml)}}),
+        encoding="utf-8",
+    )
+
+    result = EvaluationRunner.run(
+        (_config("candidate"),),
+        local_runtimes=(local,),
+    )
+
+    receipt = result.executions[0].receipt
+    assert receipt is not None
+    repositories = receipt.provenance["native_repositories"]
+    assert isinstance(repositories, dict)
+    assert repositories["priml"] == str(priml.resolve())
+
+
+def test_runner_rejects_mismatched_local_runtimes(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="local runtimes must match"):
+        EvaluationRunner.run(
+            (_config("one"),),
+            local_runtimes=(tmp_path / "a.json", tmp_path / "b.json"),
+        )
 
 
 def test_runner_default_prefix_and_output_write_receipts(tmp_path: Path) -> None:
@@ -143,17 +184,18 @@ class _BoomExecutor:
     class Config(Fig["_BoomExecutor"]):
         pass
 
+    launches_sagent = True
+
     def __init__(self, config: Config) -> None:
         del config
 
     def execute(
         self,
-        eval_run: Evaluation,
+        prepared_run: PreparedRun,
         *,
         run_id: str,
-        prepared_run: object | None = None,
     ) -> ExecutionResult:
-        del eval_run, run_id, prepared_run
+        del prepared_run, run_id
         raise RuntimeError("boom")
 
 
@@ -163,17 +205,18 @@ class _FailedExecutor:
     class Config(Fig["_FailedExecutor"]):
         pass
 
+    launches_sagent = True
+
     def __init__(self, config: Config) -> None:
         del config
 
     def execute(
         self,
-        eval_run: Evaluation,
+        prepared_run: PreparedRun,
         *,
         run_id: str,
-        prepared_run: object | None = None,
     ) -> ExecutionResult:
-        del eval_run, prepared_run
+        del prepared_run
         return ExecutionResult(
             status="failed",
             failure_reason="panel failed",
@@ -219,7 +262,7 @@ def test_evaluation_requires_a_research_subject() -> None:
 
 
 def test_validation_does_not_execute() -> None:
-    prepared_run = Evaluation.validate(_config("one"))
+    prepared_run = validate_evaluation(_config("one"))
     assert prepared_run.run_id == "validate-one"
 
 
@@ -230,7 +273,10 @@ def test_benchmark_evaluation_runs_without_a_campaign_executor(tmp_path: Path) -
     executor = BenchmarkRunExecutor.Config()
     executor.dry_run = True
     config.executor = executor
-    receipt = Evaluation(config, output_dir=tmp_path).run(run_id="bench-run")
+    receipt = run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="bench-run",
+    )
     assert receipt.status == "dry_run"
 
 
@@ -292,7 +338,10 @@ def test_evaluation_launches_sagent_without_a_campaign_then_scores_benchmarks(
     config.name = "task"
     config.benchmarks["example"] = _measured_benchmark(tmp_path)
     config.executor = NoOpExecutor.Config()
-    receipt = Evaluation(config, output_dir=tmp_path).run(run_id="task-run")
+    receipt = run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="task-run",
+    )
     assert receipt.status == "complete"
     assert receipt.campaign_id == "task"
 
@@ -303,7 +352,10 @@ def test_evaluation_runs_declared_campaigns_then_benchmarks(tmp_path: Path) -> N
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
     config.benchmarks["example"] = _measured_benchmark(tmp_path)
     config.executor = NoOpExecutor.Config()
-    receipt = Evaluation(config, output_dir=tmp_path).run(run_id="combo-run")
+    receipt = run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="combo-run",
+    )
     assert receipt.status == "complete"
 
 
@@ -319,7 +371,10 @@ def test_evaluation_panel_selection_applies_with_a_campaign_executor(
     executor = NoOpExecutor.Config()
     executor.status = "complete"
     config.executor = executor
-    receipt = Evaluation(config, output_dir=tmp_path).run(run_id="combo-live")
+    receipt = run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="combo-live",
+    )
     assert receipt.status == "complete"
     assert [
         key.removeprefix("example:").removesuffix(".score")
@@ -338,7 +393,10 @@ def test_merged_campaign_and_benchmark_keep_a_failed_benchmark(
     benchmark.selected_panels = ("missing",)
     config.benchmarks["example"] = benchmark
     config.executor = NoOpExecutor.Config()
-    receipt = Evaluation(config, output_dir=tmp_path).run(run_id="combo-fail")
+    receipt = run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="combo-fail",
+    )
     assert receipt.status == "failed"
 
 
@@ -350,7 +408,10 @@ def test_merged_campaign_and_benchmark_keep_an_incomplete_benchmark(
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
     config.benchmarks["example"] = _measured_benchmark(tmp_path, fail=True)
     config.executor = NoOpExecutor.Config()
-    receipt = Evaluation(config, output_dir=tmp_path).run(run_id="combo-incomplete")
+    receipt = run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="combo-incomplete",
+    )
     assert receipt.status == "incomplete"
 
 
@@ -365,7 +426,10 @@ def test_evaluation_run_records_prompt_and_input_digests(tmp_path: Path) -> None
     config.prompt = prompt
     config.inputs = (input_path,)
 
-    receipt = Evaluation(config, output_dir=tmp_path).run(run_id="hashed")
+    receipt = run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="hashed",
+    )
 
     prompt_sha256 = receipt.provenance["prompt_sha256"]
     prompt_sources = receipt.provenance["prompt_sources"]
@@ -414,19 +478,24 @@ def test_evaluation_builds_trackinizer_adapter_for_a_sagent_graph(
     config.runtime = runtime
 
     evaluation = Evaluation(config, output_dir=tmp_path)
+    bind_trackinizer_adapter(evaluation)
 
     assert isinstance(evaluation.trackinizer_adapter, TrackinizerAdapter)
     assert evaluation.trackinizer_adapter.target is evaluation.target
-    assert (
-        Evaluation(_config("no-graph"), output_dir=tmp_path).trackinizer_adapter is None
-    )
+    no_graph = Evaluation(_config("no-graph"), output_dir=tmp_path)
+    bind_trackinizer_adapter(no_graph)
+    assert no_graph.trackinizer_adapter is None
 
 
 def test_evaluation_runs_injected_trackinizer_phases_in_order(tmp_path: Path) -> None:
     _PHASE_EVENTS.clear()
     config = _config("trackinizer-phases")
-    config.trackinizer_adapter_factory = _FakeTrackinizerAdapter.Config()
-    config.trackinizer_phases = (
+    runtime = config.runtime
+    assert isinstance(runtime, EvaluationRuntime.Config)
+    trackinizer = runtime.trackinizer
+    assert isinstance(trackinizer, Trackinizer.Config)
+    trackinizer.adapter_factory = _FakeTrackinizerAdapter.Config()
+    trackinizer.phases = (
         "preflight",
         "prepare",
         "restore",
@@ -434,7 +503,7 @@ def test_evaluation_runs_injected_trackinizer_phases_in_order(tmp_path: Path) ->
         "collect_artifacts",
     )
 
-    Evaluation(config, output_dir=tmp_path).run(run_id="trackinizer-phases")
+    run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="trackinizer-phases")
 
     assert _PHASE_EVENTS == [
         "preflight",

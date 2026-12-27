@@ -13,6 +13,10 @@
     "repository": "/path/to/priml",
     "python": "/path/to/priml/.venv/bin/python"
   },
+  "wesearch": {
+    "repository": "/path/to/wesearch",
+    "python": "/path/to/wesearch/.venv/bin/python"
+  },
   "trackinizer": {
     "baseline": {
       "repository": "/path/to/trackinizer-baseline"

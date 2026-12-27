@@ -23,21 +23,15 @@ import inspect
 from configgle import apply_overrides
 from configgle.launch import resolve_config
 
-from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
-    KnowOpExecutor,
-)
 from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
-    BenchmarkRunExecutor,
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
+    run_evaluation,
+)
+from evalarium.experimental.gabriel.evals.core.execution.local_apply import (
+    apply_local_machine_paths,
+    apply_local_runtime,
 )
 from evalarium.experimental.gabriel.shared.runtime import (
-    EvaluationRuntime,
-    ExecutionBudget,
-    KnowOpSession,
-    LocalRuntimeData,
-    NativeCheckout,
-    Trackinizer,
-    TrackinizerGraph,
     load_local_runtime,
 )
 
@@ -256,7 +250,7 @@ def _configure(
     apply_overrides(config, list(overrides))
     stamp_run_identity(config, factory_path)
     if local_runtime is not None:
-        _apply_local_runtime(config, load_local_runtime(local_runtime))
+        apply_local_runtime(config, load_local_runtime(local_runtime))
     resolved_output_dir = (
         output_dir.expanduser().resolve() if output_dir is not None else None
     )
@@ -267,167 +261,6 @@ def _configure(
     return config, resolved_output_dir
 
 
-def _apply_local_runtime(
-    config: Evaluation.Config,
-    local: LocalRuntimeData,
-) -> None:
-    """Apply portable local pins onto the evaluation Config tree."""
-    runtime = config.runtime
-    if not isinstance(runtime, EvaluationRuntime.Config):
-        return
-
-    knowop = runtime.knowop
-    if (
-        local.knowop.profile
-        and isinstance(knowop, KnowOpSession.Config)
-        and not knowop.profile
-    ):
-        knowop.profile = local.knowop.profile
-
-    for owner, target in (
-        ("knowop", local.knowop),
-        ("sagent", local.sagent),
-        ("priml", local.priml),
-    ):
-        native = runtime.native_runtimes.get(owner)
-        if (
-            native is None
-            and owner == "priml"
-            and target.repository
-            and (target.python or target.executable)
-        ):
-            created = NativeCheckout.Config()
-            created.owner = "priml"
-            created.revision = target.revision or "local"
-            runtime.native_runtimes["priml"] = created
-            native = created
-        if isinstance(native, NativeCheckout.Config) and target.revision:
-            native.revision = target.revision
-
-    trackinizer = runtime.trackinizer
-    graph = trackinizer.graph if isinstance(trackinizer, Trackinizer.Config) else None
-    if isinstance(graph, TrackinizerGraph.Config):
-        local_target = local.trackinizer.get(graph.name)
-        if local_target is not None and local_target.revision:
-            graph.revision = local_target.revision
-    _apply_local_values(config, local)
-    if (
-        local.knowop.executable
-        and isinstance(
-            config.executor,
-            KnowOpExecutor.Config,
-        )
-        and config.executor.knowop is None
-    ):
-        config.executor.knowop = Path(local.knowop.executable).expanduser().resolve()
-
-
-def apply_local_machine_paths(
-    evaluation: Evaluation,
-    local: LocalRuntimeData,
-) -> None:
-    """Fill machine paths onto a made evaluation runtime."""
-    runtime = evaluation.runtime
-    if local.knowop.host and not runtime.knowop.host:
-        runtime.knowop.host = local.knowop.host
-    if local.knowop.profile and not runtime.knowop.profile:
-        runtime.knowop.profile = local.knowop.profile
-
-    for owner, target in (
-        ("knowop", local.knowop),
-        ("sagent", local.sagent),
-        ("priml", local.priml),
-    ):
-        native = runtime.native_runtimes.get(owner)
-        if native is not None:
-            _apply_native_machine_paths(native, target)
-
-    for name, target in local.trackinizer.items():
-        native = runtime.native_runtimes.get(name)
-        if native is not None:
-            _apply_native_machine_paths(native, target)
-    graph = runtime.trackinizer.graph
-    if graph is not None:
-        local_target = local.trackinizer.get(graph.name)
-        if local_target is not None:
-            if local_target.repository:
-                graph.repository = Path(local_target.repository).expanduser().resolve()
-            if local_target.executable:
-                executable = str(Path(local_target.executable).expanduser().resolve())
-                graph.command = (executable,)
-                graph.trax_command = (executable,)
-            if local_target.home:
-                graph.home = Path(local_target.home).expanduser().resolve()
-            if local_target.service_key_dir:
-                graph.service_key_dir = (
-                    Path(local_target.service_key_dir).expanduser().resolve()
-                )
-            if local_target.url and not graph.url:
-                graph.url = local_target.url
-                deployment = runtime.trackinizer.deployment
-                if not deployment.url:
-                    deployment.url = local_target.url
-    values = {key.lower(): value for key, value in local.values.items()}
-    trax = values.get("trax")
-    if trax and graph is not None:
-        graph.trax_command = (trax,)
-    service_key_dir = values.get("service_key_dir")
-    if service_key_dir and graph is not None and graph.service_key_dir is None:
-        graph.service_key_dir = Path(service_key_dir).expanduser().resolve()
-
-
-def _apply_local_values(config: Evaluation.Config, local: LocalRuntimeData) -> None:
-    """Move remaining local scalar keys onto their typed owners."""
-    values = {key.lower(): value for key, value in local.values.items()}
-    runtime = config.runtime
-    if isinstance(runtime, EvaluationRuntime.Config) and isinstance(
-        runtime.budget,
-        ExecutionBudget.Config,
-    ):
-        if "time_limit" in values and runtime.budget.time_limit is None:
-            runtime.budget.time_limit = values["time_limit"]
-        if "timeout_seconds" in values and runtime.budget.timeout_seconds is None:
-            runtime.budget.timeout_seconds = values["timeout_seconds"]
-    executor = config.executor
-    if isinstance(executor, KnowOpExecutor.Config):
-        knowop = values.get("knowop")
-        if knowop and executor.knowop is None:
-            executor.knowop = Path(knowop).expanduser()
-        cwd = values.get("launcher_cwd") or values.get("cwd")
-        if cwd and executor.cwd is None:
-            executor.cwd = Path(cwd).expanduser()
-        result_path = values.get("result_path")
-        if result_path and executor.result_path is None:
-            executor.result_path = Path(result_path).expanduser()
-        submit_only = values.get("submit_only")
-        if submit_only is not None and submit_only.strip().lower() in {
-            "1",
-            "true",
-            "yes",
-        }:
-            executor.submit_only = True
-    if isinstance(executor, BenchmarkRunExecutor.Config):
-        mode = values.get("mode")
-        if mode and "mode" not in executor.runtime:
-            executor.runtime["mode"] = mode
-
-
-def _apply_native_machine_paths(
-    target: NativeCheckout,
-    local: object,
-) -> None:
-    """Fill machine paths onto a made native checkout."""
-    repository = getattr(local, "repository", "")
-    python = getattr(local, "python", "")
-    executable = getattr(local, "executable", "")
-    if repository:
-        target.repository = Path(repository).expanduser().resolve()
-    if python:
-        target.python = Path(python).expanduser().resolve()
-    if executable:
-        target.executable = Path(executable).expanduser().resolve()
-
-
 def _run(
     config: Evaluation.Config,
     *,
@@ -436,10 +269,15 @@ def _run(
     local_runtime: Path | None = None,
 ) -> RunReceipt:
     """Run a configured evaluation and return its factual receipt."""
-    eval_run = cast(Evaluation, config.make())
+    eval_run = config.make()
     if local_runtime is not None:
         apply_local_machine_paths(eval_run, load_local_runtime(local_runtime))
-    return eval_run.run(run_id=run_id, output_dir=output_dir)
+    return run_evaluation(eval_run, run_id=run_id, output_dir=output_dir)
 
 
-__all__ = ["main", "run_factory"]
+__all__ = [
+    "apply_local_machine_paths",
+    "apply_local_runtime",
+    "main",
+    "run_factory",
+]

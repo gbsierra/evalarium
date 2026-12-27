@@ -26,10 +26,8 @@ repositories remain the owners of their own behavior.
 `inputs.py` lists the campaign input recipe files and reads them as prompt text.
 
 `executor.py` submits the KnowOp Sagent session and returns an
-`ExecutionResult`. `Evaluation.run()` owns Trackinizer phases and writes the
-local receipt.
-
-`preflight.py` validates KnowOp execution topology.
+`ExecutionResult`. A remote host session needs an explicit host-side cwd.
+`run_evaluation()` owns Trackinizer phases and writes the local receipt.
 
 ### `adapters/`
 

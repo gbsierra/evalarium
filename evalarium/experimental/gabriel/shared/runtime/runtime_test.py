@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import shlex
 
@@ -10,7 +10,6 @@ from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
     ExecutionBudget,
     KnowOpSession,
-    NativeCheckout,
     SagentModel,
     Trackinizer,
     TrackinizerDeployment,
@@ -18,6 +17,10 @@ from evalarium.experimental.gabriel.shared.runtime import (
     normalize_duration,
 )
 from evalarium.lib.userdirs import relocated_base_dir_variables
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.mark.parametrize(
@@ -155,60 +158,6 @@ def test_sagent_settings_render_their_set_flags() -> None:
     full = SagentModel.Config()
     full.model_provider = "p"
     assert full.make().as_cli_args() == ("--provider", "p")
-
-
-def _native() -> NativeCheckout.Config:
-    config = NativeCheckout.Config()
-    config.owner = "priml"
-    config.revision = "abc"
-    return config
-
-
-@pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        ({"owner": " "}, "owner and revision"),
-        ({"revision": " "}, "owner and revision"),
-    ],
-)
-def test_a_native_runtime_is_checked(change: dict[str, object], message: str) -> None:
-    config = _native()
-    for name, value in change.items():
-        setattr(config, name, value)
-
-    with pytest.raises(ValueError, match=message):
-        config.make()
-
-
-def test_a_native_runtime_keeps_its_fields() -> None:
-    config = _native()
-    config.capabilities = ("train",)
-
-    runtime = config.make()
-    runtime.repository = Path("/repo")
-    runtime.executable = Path("/bin/x")
-    runtime.allow_dirty = True
-    runtime.approved_dirty_patch_sha256 = "A" * 64
-    runtime.source_paths = (Path("/repo/src"),)
-    runtime.imports = ("priml",)
-    runtime.allowed_untracked_prefixes = ("out/",)
-
-    assert runtime.config == config
-    assert (runtime.owner, runtime.repository, runtime.revision) == (
-        "priml",
-        Path("/repo"),
-        "abc",
-    )
-    assert (runtime.python, runtime.executable) == (None, Path("/bin/x"))
-    assert runtime.approved_dirty_patch_sha256 == "A" * 64
-    assert (
-        runtime.source_paths,
-        runtime.imports,
-        runtime.capabilities,
-        runtime.allow_dirty,
-        runtime.allowed_untracked_prefixes,
-    ) == ((Path("/repo/src"),), ("priml",), ("train",), True, ("out/",))
-    assert _native().make().python is None
 
 
 def _target() -> TrackinizerGraph.Config:
@@ -365,17 +314,11 @@ def test_the_service_key_is_a_secret(tmp_path: Path) -> None:
 def test_knowop_runtime_keeps_its_declared_fields() -> None:
     config = KnowOpSession.Config()
     config.profile = "p"
-    config.filesystem_scope = "shared"
-    config.network_scope = "loopback"
     config.connection_check = True
 
     runtime = config.make()
 
-    assert (runtime.profile, runtime.filesystem_scope, runtime.network_scope) == (
-        "p",
-        "shared",
-        "loopback",
-    )
+    assert runtime.profile == "p"
     assert runtime.connection_check
     assert (runtime.host, runtime.placement, runtime.session_environment_mode) == (
         "",
@@ -385,11 +328,7 @@ def test_knowop_runtime_keeps_its_declared_fields() -> None:
 
 
 def test_a_binding_makes_its_parts() -> None:
-    config = EvaluationRuntime.Config()
-    config.native_runtimes["priml"] = _native()
-
-    binding = config.make()
-    binding.require_native_runtimes = True
+    binding = EvaluationRuntime.Config().make()
 
     assert isinstance(binding.knowop, KnowOpSession)
     assert isinstance(binding.sagent, SagentModel)
@@ -397,8 +336,7 @@ def test_a_binding_makes_its_parts() -> None:
     assert isinstance(binding.trackinizer, Trackinizer)
     assert isinstance(binding.trackinizer.deployment, TrackinizerDeployment)
     assert binding.trackinizer.graph is None
-    assert binding.native_runtimes["priml"].owner == "priml"
-    assert binding.require_native_runtimes
+    assert binding.repositories == {}
 
 
 def test_trackinizer_keeps_declared_settings(tmp_path: Path) -> None:
@@ -408,6 +346,7 @@ def test_trackinizer_keeps_declared_settings(tmp_path: Path) -> None:
     config.readiness_min_rows = 1
     config.initial_export = tmp_path / "seed.jsonl"
     config.final_export = True
+    config.phases = ("preflight", "prepare")
     config.deployment.start_server = True
     config.deployment.isolate_datadir_per_run = True
     config.deployment.url = "http://127.0.0.1:8892"
@@ -419,6 +358,7 @@ def test_trackinizer_keeps_declared_settings(tmp_path: Path) -> None:
     assert trackinizer.readiness_min_rows == 1
     assert trackinizer.initial_export == tmp_path / "seed.jsonl"
     assert trackinizer.final_export
+    assert trackinizer.phases == ("preflight", "prepare")
     assert trackinizer.deployment.start_server
     assert trackinizer.deployment.isolate_datadir_per_run
     assert trackinizer.deployment.url == "http://127.0.0.1:8892"

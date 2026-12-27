@@ -10,9 +10,6 @@ from evalarium.experimental.gabriel.shared.runtime.definition.execution_budget i
 from evalarium.experimental.gabriel.shared.runtime.definition.knowop_session import (
     KnowOpSession,
 )
-from evalarium.experimental.gabriel.shared.runtime.definition.native_checkout import (
-    NativeCheckout,
-)
 from evalarium.experimental.gabriel.shared.runtime.definition.sagent_model import (
     SagentModel,
 )
@@ -40,7 +37,6 @@ __all__ = [
     "LocalKnowOpTarget",
     "LocalRuntimeData",
     "LocalRuntimeTarget",
-    "NativeCheckout",
     "SagentModel",
     "Trackinizer",
     "TrackinizerDeployment",

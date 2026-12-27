@@ -60,7 +60,7 @@ class WebMainBenchExecutor:
         runtime: Mapping[str, Any],
     ) -> BenchmarkExecutionResult:
         """Run declared WebMainBench cases against the local WeSearch library."""
-        del candidate, runtime
+        del candidate
         if not cases:
             return BenchmarkExecutionResult(
                 status="unavailable",
@@ -90,7 +90,13 @@ class WebMainBenchExecutor:
                 failure_reason="local WebMainBench inputs or gold are not available",
                 provenance={"panel": panel.identity},
             )
-        if ensure_wesearch_on_path() is None:
+        wesearch_repo = runtime.get("WESEARCH_REPO")
+        if (
+            ensure_wesearch_on_path(
+                wesearch_repo if isinstance(wesearch_repo, str) else None,
+            )
+            is None
+        ):
             return BenchmarkExecutionResult(
                 status="unavailable",
                 failure_reason="local WeSearch library is not available",

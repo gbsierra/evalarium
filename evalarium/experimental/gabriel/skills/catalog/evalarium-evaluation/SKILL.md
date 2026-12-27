@@ -40,8 +40,9 @@ uv run python -m evalarium.experimental.gabriel.evals.core.execution \
 `--print-only` pretty-prints the finalized config. `--diff-with` compares
 two factories by field.
 
-Machine-local paths belong in a gitignored `runtime.local.json`, passed
-with `--local-runtime`. Do not bake host paths into the evaluation factory.
+Machine-local paths belong in a gitignored local runtime file, passed
+with `--local-runtime`. Each evaluation launch may use a different file.
+Do not bake host paths into the evaluation factory.
 
 ## 2. Launch
 
@@ -75,7 +76,9 @@ synthesize hidden arms.
 from evalarium.experimental.gabriel.evals.core.execution.launch import (
     evaluation_from_factory,
 )
-from evalarium.experimental.gabriel.evals.core import EvaluationRunner
+from evalarium.experimental.gabriel.evals.core.execution.runner import (
+    EvaluationRunner,
+)
 
 EvaluationRunner.run(
     (
@@ -90,6 +93,7 @@ EvaluationRunner.run(
     ),
     output_dir=output_dir,
     repetitions=1,
+    local_runtimes=(baseline_local, systemone_local),
 )
 ```
 

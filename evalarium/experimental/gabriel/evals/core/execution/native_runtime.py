@@ -1,26 +1,15 @@
-"""Preflight for pinned native runtime selections.
-
-The native repositories own their behavior. Rekursiv only verifies that the
-declared checkout, entrypoint, and required import capabilities are present
-before a campaign can launch.
-"""
+"""Git inspection and capability checks for native checkouts."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import hashlib
-import os
 import subprocess
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable
     from pathlib import Path
-
-    from evalarium.experimental.gabriel.shared.runtime import (
-        NativeCheckout,
-    )
 
 
 def git_output(root: Path, *args: str) -> bytes:
@@ -45,66 +34,20 @@ def git_output(root: Path, *args: str) -> bytes:
     ).stdout
 
 
-def validate_native_runtime(target: NativeCheckout) -> None:
-    """Fail early when a manifest selects the wrong or incomplete checkout.
+def checkout_revision(repository: Path) -> str | None:
+    """Return ``HEAD`` for a git checkout, or ``None`` when it cannot be read.
 
     Args:
-      target: The pinned checkout and its entrypoints.
+      repository: The local checkout.
 
-    Raises:
-      FileNotFoundError: If the checkout or an entrypoint is missing.
-      RuntimeError: If git cannot inspect the checkout; it is at another
-        revision; it has untracked files outside the allowed prefixes, or
-        changes not approved by digest; or a required import fails.
-      ValueError: If imports are required without a python entrypoint.
+    Returns:
+      revision: The resolved commit, or ``None`` when git cannot read it.
 
     """
-    repository = target.repository
-    if repository is None or not repository.is_dir():
-        raise FileNotFoundError(
-            f"native runtime repository does not exist: {repository}",
-        )
     try:
-        head = git_output(repository, "rev-parse", "HEAD").decode().strip()
-        untracked = git_output(
-            repository,
-            "ls-files",
-            "--others",
-            "--exclude-standard",
-        ).decode()
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise RuntimeError(
-            f"could not inspect {target.owner} runtime: {error}",
-        ) from error
-    if head != target.revision:
-        raise RuntimeError(
-            f"{target.owner} revision mismatch: {head} != {target.revision}",
-        )
-    _check_dirty(target, repository, untracked.splitlines())
-    for kind, path in (("executable", target.executable), ("python", target.python)):
-        if path is not None and not path.is_file():
-            raise FileNotFoundError(f"{target.owner} {kind} does not exist: {path}")
-    if target.imports:
-        _check_imports(target)
-
-
-def validate_native_runtimes(targets: Mapping[str, NativeCheckout]) -> None:
-    """Validate every declared native runtime checkout.
-
-    Args:
-      targets: Each checkout, by name.
-
-    Raises:
-      RuntimeError: Naming the first checkout that fails validation.
-
-    """
-    for name, target in targets.items():
-        try:
-            validate_native_runtime(target)
-        except (OSError, RuntimeError, ValueError) as error:
-            raise RuntimeError(
-                f"native runtime {name!r} is invalid: {error}",
-            ) from error
+        return git_output(repository, "rev-parse", "HEAD").decode().strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
 
 
 def require_capabilities(
@@ -136,76 +79,7 @@ def require_capabilities(
 
 
 __all__ = [
+    "checkout_revision",
     "git_output",
     "require_capabilities",
-    "validate_native_runtime",
-    "validate_native_runtimes",
 ]
-
-
-def _check_dirty(
-    target: NativeCheckout, repository: Path, untracked: list[str]
-) -> None:
-    """Allow only untracked files under the allowed prefixes, and approved changes."""
-    unexpected = [
-        path
-        for path in untracked
-        if path
-        and not any(
-            path == prefix.rstrip("/") or path.startswith(prefix)
-            for prefix in target.allowed_untracked_prefixes
-        )
-    ]
-    if unexpected:
-        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
-        raise RuntimeError(
-            f"{target.owner} dirty runtime has untracked files: {', '.join(unexpected)}",
-        )
-        # pragma: no mutate end
-    patch = git_output(repository, "diff", "--binary", "HEAD")
-    if not patch:
-        return
-    if not target.allow_dirty:
-        raise RuntimeError(f"{target.owner} runtime repository has unapproved changes")
-    if not target.approved_dirty_patch_sha256:
-        raise RuntimeError(
-            f"{target.owner} dirty runtime needs approved_dirty_patch_sha256",
-        )
-    observed = hashlib.sha256(patch).hexdigest()
-    if observed != target.approved_dirty_patch_sha256:
-        raise RuntimeError(
-            f"{target.owner} dirty patch mismatch: {observed} != "
-            f"{target.approved_dirty_patch_sha256}",
-        )
-
-
-def _check_imports(target: NativeCheckout) -> None:
-    """Import the required modules with the runtime's own interpreter."""
-    if target.python is None:
-        raise ValueError(f"{target.owner} imports require a python entrypoint")
-    environment = dict(os.environ)
-    source = os.pathsep.join(str(path) for path in target.source_paths)
-    if source:
-        environment["PYTHONPATH"] = os.pathsep.join(
-            filter(None, (source, environment.get("PYTHONPATH"))),
-        )
-    try:
-        completed = subprocess.run(  # noqa: S603 -- The interpreter is the pinned runtime's own.
-            [str(target.python), "-c", "import " + ", ".join(target.imports)],
-            # From the checkout, so the caller's folder cannot shadow the
-            # declared source paths through ``sys.path[0]``.
-            cwd=str(target.repository) if target.repository is not None else None,
-            env=environment,
-            check=False,  # pragma: no mutate[truthiness] -- Only falsity matters.
-            capture_output=True,
-            text=True,
-        )
-    except OSError as error:
-        raise RuntimeError(
-            f"{target.owner} runtime capability check failed: {error}",
-        ) from error
-    if completed.returncode:
-        raise RuntimeError(
-            f"{target.owner} runtime capability check failed: "
-            f"{completed.stderr.strip()}",
-        )

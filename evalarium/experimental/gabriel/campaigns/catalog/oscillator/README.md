@@ -23,7 +23,7 @@ without a native result artifact are forbidden.
    invent scores.
 
 This package does not launch a swarm by itself. An evaluation supplies
-the budget, model, KnowOp session, PriML checkout, and Trackinizer graph.
+the budget, model, KnowOp session, and Trackinizer graph.
 The shareable WeSearch example attaches this campaign in its
 [`oscillator` evaluation](../../../evals/catalog/wesearch_example/README.md).
 
@@ -32,12 +32,11 @@ The shareable WeSearch example attaches this campaign in its
 The operator supplies these through the local runtime manifest:
 
 - a connected KnowOp host
-- a PriML checkout
 - a Trackinizer graph for the campaign
 
-The campaign prompt names `{{TRAX_EXECUTABLE}}` and
-`{{PRIML_RESULT_RUNNER}}`. Evaluation prepared-run building fills those from the
-Trackinizer graph and PriML checkout.
+The campaign prompt names `{{TRAX_EXECUTABLE}}`. Evaluation prepared-run
+building fills that from the Trackinizer graph. Sagent runs PriML through
+the `priml` skill.
 
 ## Package contents
 

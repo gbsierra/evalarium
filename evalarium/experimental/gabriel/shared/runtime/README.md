@@ -23,11 +23,10 @@ The modules have separate jobs:
   restore, export, and readiness settings.
 - `definition/trackinizer_deployment.py` defines local Trackinizer bind URL,
   start-vs-attach, and per-run datadir isolation.
-- `definition/native_checkout.py` defines pinned native checkouts.
 - `definition/evaluation_runtime.py` combines the typed runtime settings,
   including the budget and Trackinizer graph, restore, export, and deployment.
 - `local.py` loads machine-specific paths and host choices from a gitignored
-  local manifest.
+  local manifest. Each evaluation launch may pass its own local manifest.
 
 Committed Configgle fields are the ones an evaluation factory declares.
 `Trackinizer` holds the graph destination, restore, export, and local deployment.
@@ -36,8 +35,8 @@ holds local process placement.
 `Evaluation.Config.runtime.trackinizer.graph` is the Trackinizer destination
 for that evaluation.
 Machine paths, hosts, binaries, and attach-mode URLs stay in the local
-manifest and fill the made runtime objects at launch. Extra scalar bindings
-belong under `values` and do not join the evaluation tree.
+manifest and fill the made runtime objects at launch. Extra scalar
+bindings belong under `values` and do not join the evaluation tree.
 
 Campaigns provide prompts and research instructions. Evaluations select
 runtime settings. This package only provides the execution

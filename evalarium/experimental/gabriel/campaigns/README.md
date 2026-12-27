@@ -15,7 +15,6 @@ campaigns/
     definition/            # Campaign Configgle type
     execution/inputs.py    # Campaign input recipe files and prompt text
     execution/executor.py  # KnowOp executor for Sagent evaluations
-    execution/preflight.py # KnowOp topology checks
     execution/adapters/    # Thin bridges to KnowOp and Trackinizer
   catalog/                 # Concrete campaigns
 ```

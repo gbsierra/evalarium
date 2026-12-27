@@ -1,9 +1,8 @@
 """Configgle-native executor wrappers over KnowOp and Trackinizer adapters.
 
 These classes contain zero reimplemented native logic: they translate a
-prepared ``PreparedRun`` (built once by ``Evaluation``) directly into the
-existing native adapter calls (``campaigns.core.execution.adapters.{knowop,trackinizer}``
-and ``campaigns.core.execution.preflight``).
+prepared ``PreparedRun`` (built once by ``prepare_run()``) directly into the
+existing native adapter calls (``campaigns.core.execution.adapters.{knowop,trackinizer}``).
 """
 
 from __future__ import annotations
@@ -23,16 +22,10 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.ses
 from evalarium.experimental.gabriel.campaigns.core.execution.inputs import (
     read_campaign_input_recipe,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.preflight import (
-    validate_knowop_topology,
-)
-from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
-    require_capabilities,
-)
 from evalarium.experimental.gabriel.evals.core.execution.results import (
     ExecutionResult,
 )
-from evalarium.experimental.gabriel.shared.skills import provide_session_skills
+from evalarium.experimental.gabriel.skills import provide_session_skills
 
 
 if TYPE_CHECKING:
@@ -40,7 +33,10 @@ if TYPE_CHECKING:
 
     from treekle import PlainTree
 
-    from evalarium.experimental.gabriel.evals.core import Evaluation, PreparedRun
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+        PreparedRun,
+    )
+    from evalarium.experimental.gabriel.shared.runtime import KnowOpSession
 
 
 def _format_time_limit(seconds: float | None) -> str:
@@ -140,6 +136,29 @@ def _compose_knowop_system_prompt(
     return "".join(parts)
 
 
+def _remote_knowop_session(knowop: KnowOpSession) -> bool:
+    """Return whether this session runs on a KnowOp host.
+
+    Raises:
+      ValueError: If the placement is unknown, or a remote session lacks a
+        host name or host-side cwd.
+
+    """
+    host = knowop.host
+    placement = knowop.placement or ("host" if host else "current")
+    if placement not in {"current", "host"}:
+        raise ValueError("KnowOp placement must be 'current' or 'host'")
+    if placement == "current":
+        return False
+    if not host:
+        raise ValueError("KnowOp host placement requires an explicit host name")
+    if not knowop.remote_cwd:
+        raise ValueError(
+            "remote KnowOp execution requires an explicit host-side cwd",
+        )
+    return True
+
+
 class KnowOpExecutor:
     """Submit an Evaluation to KnowOp using Configgle-native runtime settings."""
 
@@ -168,6 +187,8 @@ class KnowOpExecutor:
         session_name: str = ""
         """Optional KnowOp Chat tab name. Empty launches an unnamed session."""
 
+    launches_sagent = True
+
     def __init__(self, config: Config) -> None:
         self.config = config
         self.knowop = config.knowop
@@ -181,28 +202,24 @@ class KnowOpExecutor:
 
     def execute(
         self,
-        eval_run: Evaluation,
+        prepared_run: PreparedRun,
         *,
         run_id: str,
-        prepared_run: PreparedRun | None = None,
     ) -> ExecutionResult:
         """Submit the evaluation to KnowOp as a Sagent session.
 
         Args:
-          eval_run: The evaluation.
+          prepared_run: The prepared run.
           run_id: The run.
-          prepared_run: The prepared run; prepared here when not given.
 
         Returns:
           result: The session and its artifacts, or why it failed.
 
         Raises:
-          DeploymentPreflightError: If the placement cannot run this campaign.
+          ValueError: If a remote session lacks a host name or host-side cwd.
 
         """
-        if prepared_run is None:
-            prepared_run = eval_run.prepare_run(run_id=run_id)
-        knowop = eval_run.runtime.knowop
+        knowop = prepared_run.knowop
         knowop_exec = self.knowop or Path("knowop")
         profile = knowop.profile
         host = knowop.host
@@ -223,19 +240,7 @@ class KnowOpExecutor:
         if target is not None:
             session_environment.update(target.execution_environment())
 
-        placement = {
-            "knowop_host": host,
-            "knowop_remote_cwd": remote_cwd,
-            "knowop_placement": knowop.placement or ("host" if host else "current"),
-            "knowop_network_scope": knowop.network_scope,
-            "knowop_filesystem_scope": knowop.filesystem_scope,
-        }
-        preflight_values = {name: value for name, value in placement.items() if value}
-        remote = validate_knowop_topology(
-            values=preflight_values,
-            session_environment=session_environment,
-            endpoint_url="" if target is None else target.endpoint_url(),
-        )
+        remote = _remote_knowop_session(knowop)
 
         host_connection: KnowOpHostConnection | None = None
         try:
@@ -258,20 +263,8 @@ class KnowOpExecutor:
                     timeout_seconds=300.0,
                 )
 
-            if knowop.session_environment_mode == "native":
-                knowop_runtime = eval_run.runtime.native_runtimes.get("knowop")
-                if knowop_runtime is None:
-                    raise RuntimeError(  # noqa: TRY301 -- The handler below makes it a failed result.
-                        "native session environment requires a pinned KnowOp runtime",
-                    )
-                require_capabilities(
-                    knowop_runtime.capabilities,
-                    ("knowop.process_environment.v1",),
-                    owner="KnowOp",
-                )
-
             native_time_limit = prepared_run.timeout_seconds
-            wait_timeout = eval_run.budget.wait_limit()
+            wait_timeout = prepared_run.budget.wait_limit()
             if wait_timeout is None and native_time_limit is not None:
                 wait_timeout = native_time_limit + knowop.shutdown_grace_seconds
 
@@ -289,17 +282,18 @@ class KnowOpExecutor:
             )
 
             sagent_args = (
-                eval_run.sagent.as_cli_args()
-                + eval_run.budget.sagent_cli_args()
+                prepared_run.sagent.as_cli_args()
+                + prepared_run.budget.sagent_cli_args()
                 + self.sagent_args
             )
             provided = provide_session_skills(
                 output_dir=prepared_run.output_dir,
-                native_skills=eval_run.skills,
+                native_skills=prepared_run.skills,
                 campaign_skill_paths=tuple(
                     Path(path) for path in prepared_run.skill_sources
                 ),
                 remote_cwd=remote_cwd if remote else "",
+                repositories=prepared_run.native_repositories,
             )
             environment["KNOWOP_SKILL_DIRS"] = str(provided.skills_dir)
             session_environment["KNOWOP_SKILL_DIRS"] = str(provided.skills_dir)

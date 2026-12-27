@@ -16,20 +16,18 @@ from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
     KnowOpExecutor,
 )
 from evalarium.experimental.gabriel.evals.catalog.wesearch_example.session import (
+    PROOF_CASE_IDS,
     QUESTIONS_PATH,
-    wcxb_session_env,
 )
 from evalarium.experimental.gabriel.evals.core import (
     BenchmarkRunExecutor,
     Evaluation,
-    IntegrationBinding,
 )
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
     ExecutionBudget,
     KnowOpSession,
-    NativeCheckout,
     SagentModel,
     Trackinizer,
     TrackinizerGraph,
@@ -46,10 +44,6 @@ def webmainbench() -> Evaluation.Config:
 
     evaluation.benchmarks["web_knowledge_access"] = web_knowledge_access()
     evaluation.executor = BenchmarkRunExecutor.Config()
-
-    runtime = evaluation.runtime = EvaluationRuntime.Config()
-    budget = runtime.budget = ExecutionBudget.Config()
-    budget.max_duration_seconds = 1800
     return evaluation
 
 
@@ -65,7 +59,6 @@ def wcxb() -> Evaluation.Config:
     budget = runtime.budget = ExecutionBudget.Config()
     budget.max_duration_seconds = 3600
     knowop = runtime.knowop = KnowOpSession.Config()
-    knowop.filesystem_scope = "shared"
     sagent = runtime.sagent = SagentModel.Config()
     sagent.model_provider = "openai-sub"
     sagent.model = "luna-6.0"
@@ -74,12 +67,10 @@ def wcxb() -> Evaluation.Config:
     prompt = evaluation.prompt = Prompt.Config()
     prompt.blocks["wcxb"] = _CWD / "prompts" / "wcxb.md"
     evaluation.inputs = (QUESTIONS_PATH,)
-    evaluation.skills = ("trax", "trax-experiment", "knowop-run")
-
-    integration = IntegrationBinding.Config()
-    integration.name = "wesearch.wcxb"
-    integration.session_env_builder = wcxb_session_env
-    evaluation.integrations = [integration]
+    evaluation.skills = ("knowop-run",)
+    knowop.session_environment["WESEARCH_CASE_IDS"] = PROOF_CASE_IDS
+    knowop.session_environment["WESEARCH_QUESTIONS_PATH"] = str(QUESTIONS_PATH)
+    evaluation.session_paths["WESEARCH_RESULT_DIR"] = "wcxb-pages"
     return evaluation
 
 
@@ -90,27 +81,14 @@ def oscillator() -> Evaluation.Config:
     campaign = oscillator_campaign()
     evaluation.campaigns["oscillator"] = campaign
     evaluation.executor = KnowOpExecutor.Config()
-    evaluation.trackinizer_phases = (
-        "preflight",
-        "prepare",
-        "inspect",
-        "collect_artifacts",
-    )
 
     runtime = evaluation.runtime = EvaluationRuntime.Config()
     budget = runtime.budget = ExecutionBudget.Config()
     budget.max_duration_seconds = 360
-    knowop = runtime.knowop = KnowOpSession.Config()
-    knowop.filesystem_scope = "shared"
     sagent = runtime.sagent = SagentModel.Config()
     sagent.model_provider = "openai-sub"
     sagent.model = "luna-6.0"
     sagent.effort = "low"
-
-    priml = NativeCheckout.Config()
-    priml.owner = "priml"
-    priml.revision = "local"
-    runtime.native_runtimes["priml"] = priml
 
     trackinizer = runtime.trackinizer = Trackinizer.Config()
     graph = trackinizer.graph = TrackinizerGraph.Config()
@@ -120,6 +98,12 @@ def oscillator() -> Evaluation.Config:
     graph.graph = "wesearch-oscillator"
     graph.auth_mode = "no-auth"
     trackinizer.final_export = True
+    trackinizer.phases = (
+        "preflight",
+        "prepare",
+        "inspect",
+        "collect_artifacts",
+    )
 
     prompt = evaluation.prompt = Prompt.Config()
     prompt.blocks["topology"] = _BLOCKS / "topologies" / "recursive_swarm.md"

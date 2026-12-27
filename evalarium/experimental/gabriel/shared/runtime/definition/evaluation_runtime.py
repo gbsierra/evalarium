@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping
 from dataclasses import field
+from typing import TYPE_CHECKING
 
 import os
 
@@ -15,9 +15,6 @@ from evalarium.experimental.gabriel.shared.runtime.definition.execution_budget i
 from evalarium.experimental.gabriel.shared.runtime.definition.knowop_session import (
     KnowOpSession,
 )
-from evalarium.experimental.gabriel.shared.runtime.definition.native_checkout import (
-    NativeCheckout,
-)
 from evalarium.experimental.gabriel.shared.runtime.definition.sagent_model import (
     SagentModel,
 )
@@ -25,6 +22,10 @@ from evalarium.experimental.gabriel.shared.runtime.definition.trackinizer import
     Trackinizer,
 )
 from evalarium.lib.userdirs import base_dir_variables
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class EvaluationRuntime:
@@ -36,11 +37,6 @@ class EvaluationRuntime:
         sagent: Makeable[SagentModel] = field(default_factory=SagentModel.Config)
         """Default Sagent provider, model, and effort settings."""
 
-        native_runtimes: MutableMapping[str, Makeable[NativeCheckout]] = field(
-            default_factory=dict[str, Makeable[NativeCheckout]],
-        )
-        """Pinned native repository checkouts keyed by owner."""
-
         budget: Makeable[ExecutionBudget] = field(
             default_factory=ExecutionBudget.Config,
         )
@@ -48,18 +44,15 @@ class EvaluationRuntime:
         trackinizer: Makeable[Trackinizer] = field(
             default_factory=Trackinizer.Config,
         )
-        """Trackinizer graph, restore, export, and local deployment settings."""
+        """Trackinizer graph, restore, export, phases, and local deployment settings."""
 
     def __init__(self, config: Config) -> None:
         self.config = config
         self.knowop = config.knowop.make()
         self.sagent = config.sagent.make()
-        self.native_runtimes = {
-            name: cfg.make() for name, cfg in config.native_runtimes.items()
-        }
         self.budget = config.budget.make()
         self.trackinizer = config.trackinizer.make()
-        self.require_native_runtimes = False
+        self.repositories: dict[str, Path] = {}
         self.launcher_environment: dict[str, str] = {}
         self.launcher_environment_inherit = ("PATH", "USER", "LANG", "LC_ALL")
         self.launcher_environment_required = ("HOME", "PATH")

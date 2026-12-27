@@ -23,10 +23,11 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     BenchmarkCase,
     PanelDefinition,
 )
+from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.prepared_run import prepare_run
 
 
 if TYPE_CHECKING:
@@ -212,7 +213,7 @@ def test_a_named_benchmark_runs_its_panels(tmp_path: Path) -> None:
     )
 
     result = _executes(run).execute(
-        run,
+        prepare_run(run, run_id="r1"),
         run_id="r1",
         candidate={"extra": 1},
     )
@@ -235,12 +236,11 @@ def test_a_named_benchmark_runs_its_panels(tmp_path: Path) -> None:
 
 def test_candidate_context_reaches_panels(tmp_path: Path) -> None:
     run = _evaluation(tmp_path, _executor(), benchmark=_benchmark(tmp_path))
-    prepared_run = run.prepare_run(run_id="planned")
+    prepared_run = prepare_run(run, run_id="planned")
 
     result = _executes(run).execute(
-        run,
+        prepared_run,
         run_id="r1",
-        prepared_run=prepared_run,
         candidate={"candidate_manifest": {}},
     )
 
@@ -255,7 +255,7 @@ def test_all_named_benchmarks_run(tmp_path: Path) -> None:
         benchmarks={name: _benchmark(tmp_path, name) for name in ("first", "second")},
     )
 
-    result = _executes(run).execute(run, run_id="r1")
+    result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
     assert result.status == "complete"
     assert set(result.artifacts["benchmark_reports"]) == {"first", "second"}
@@ -269,7 +269,7 @@ def test_one_named_benchmark_can_be_selected(tmp_path: Path) -> None:
         benchmarks={"second": _benchmark(tmp_path, "second")},
     )
 
-    result = _executes(run).execute(run, run_id="r1")
+    result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
     assert result.diagnostics["benchmarks"] == ["second"]
 
@@ -283,7 +283,7 @@ def test_selected_panels_are_executed(tmp_path: Path) -> None:
         benchmark=benchmark,
     )
 
-    result = _executes(run).execute(run, run_id="r1")
+    result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
     assert result.status == "complete"
     assert [
@@ -301,7 +301,7 @@ def test_empty_benchmark_definition_fails_the_run(tmp_path: Path) -> None:
         benchmark_name="empty",
     )
 
-    result = _executes(run).execute(run, run_id="r1")
+    result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
     assert result.status == "failed"
     assert "factual manifest" in (result.failure_reason or "")
