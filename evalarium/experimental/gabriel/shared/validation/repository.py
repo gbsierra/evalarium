@@ -30,9 +30,6 @@ from evalarium.experimental.gabriel.benchmarks.core import load_benchmark
 from evalarium.experimental.gabriel.benchmarks.core.manifest import (
     validate_case_lineage,
 )
-from evalarium.experimental.gabriel.evals.core import (
-    Evaluation,
-)
 
 
 if TYPE_CHECKING:
@@ -257,10 +254,20 @@ def _validate_factory_module(
         name = f"{module_name}.{attr}"
         try:
             config: object = factory()
-            configs = config if isinstance(config, tuple) else (config,)
-            if not configs or not all(isinstance(item, Makeable) for item in configs):
-                continue
+            configs: tuple[object, ...]
+            if isinstance(config, tuple):
+                configs = tuple(cast(tuple[object, ...], config))
+            else:
+                configs = (config,)
+            makeables: list[Makeable[object]] = []
             for item in configs:
+                if not isinstance(item, Makeable):
+                    makeables = []
+                    break
+                makeables.append(item)
+            if not configs or len(makeables) != len(configs):
+                continue
+            for item in makeables:
                 item.make()
         except Exception as error:  # noqa: BLE001 -- Any factory error is a finding.
             found.append(_invalid(kind, name, path, error))

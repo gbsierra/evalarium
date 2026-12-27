@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import json
 
@@ -79,6 +80,10 @@ class FakePanelEvaluator:
         cases: tuple[BenchmarkCase, ...],
         execution: BenchmarkExecutionResult,
     ) -> tuple[CaseEvaluationResult, ...]:
+        output = execution.output
+        present: set[str] = set()
+        if isinstance(output, dict):
+            present = {str(key) for key in cast(dict[object, object], output)}
         return tuple(
             CaseEvaluationResult(
                 benchmark="example",
@@ -96,7 +101,7 @@ class FakePanelEvaluator:
                             "knob",
                             "mode",
                         )
-                        if key in execution.output
+                        if key in present
                     },
                 },
             )
@@ -258,7 +263,9 @@ def test_all_named_benchmarks_run(tmp_path: Path) -> None:
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
     assert result.status == "complete"
-    assert set(result.artifacts["benchmark_reports"]) == {"first", "second"}
+    reports = result.artifacts["benchmark_reports"]
+    assert isinstance(reports, dict)
+    assert set(reports) == {"first", "second"}
     assert "benchmark_report" not in result.artifacts
 
 
@@ -339,6 +346,32 @@ def test_an_unknown_case_fails_the_run(tmp_path: Path) -> None:
 def test_an_evaluation_without_benchmarks_fails_the_run(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="at least one campaign or benchmark"):
         _evaluation(tmp_path, _executor())
+
+
+def test_dry_run_skips_panel_execution(tmp_path: Path) -> None:
+    run = _evaluation(
+        tmp_path,
+        _executor(dry_run=True),
+        benchmark=_topic(tmp_path),
+    )
+
+    result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
+
+    assert result.status == "dry_run"
+
+
+def test_execute_requires_prepared_benchmarks(tmp_path: Path) -> None:
+    run = _evaluation(
+        tmp_path,
+        _executor(),
+        benchmark=_topic(tmp_path),
+    )
+    prepared = prepare_run(run, run_id="r1")
+    empty = replace(prepared, benchmarks=())
+
+    result = _executes(run).execute(empty, run_id="r1")
+    assert result.status == "failed"
+    assert "requires an evaluation benchmark" in (result.failure_reason or "")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 """Tests for WCXB page-report scoring."""
 
 from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.scorers import (
+    is_placeholder_content,
+    parse_answer_json,
     score_page,
 )
 
@@ -47,6 +49,25 @@ def test_placeholder_content_is_not_answered() -> None:
     assert score["answered"] is False
 
 
+def test_fenced_and_embedded_json_are_parsed() -> None:
+    assert parse_answer_json('```json\n{"title": "t"}\n```') == {"title": "t"}
+    assert parse_answer_json('prefix {"answer": "body"} suffix') == {"answer": "body"}
+    assert parse_answer_json("not json") is None
+    assert parse_answer_json("[1]") is None
+
+
+def test_unparsed_output_is_scored_as_plain_text() -> None:
+    score = score_page(
+        gold_title="",
+        gold_content="page text",
+        raw_output="page text",
+    )
+    assert score["malformed_output"] is True
+    assert score["primary_score"] == 1.0
+    assert is_placeholder_content("") is False
+    assert is_placeholder_content("[fetched later]") is True
+
+
 def test_omission_note_is_not_answered() -> None:
     raw = (
         '{"case_id": "0537", "status": "answered", '
@@ -62,3 +83,9 @@ def test_omission_note_is_not_answered() -> None:
     )
     assert score["placeholder"] is True
     assert score["answered"] is False
+
+
+if __name__ == "__main__":
+    from evalarium.lib.testing.runner import test_main
+
+    test_main(__file__)

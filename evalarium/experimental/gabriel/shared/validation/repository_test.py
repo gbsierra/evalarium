@@ -139,6 +139,37 @@ def _results(
     }
 
 
+def test_a_factory_may_return_a_tuple_of_configs(package: tuple[str, Path]) -> None:
+    name, root = package
+    _module(
+        root,
+        "campaigns/instances/pair/campaign.py",
+        """
+from configgle import Fig
+
+
+class Thing:
+    class Config(Fig["Thing"]):
+        pass
+
+    def __init__(self, config: Config) -> None:
+        del config
+
+
+def pair():
+    return (Thing.Config(), Thing.Config())
+""",
+    )
+
+    results = validate_configgle_factories(name)
+
+    assert _results(results, root)["campaigns.instances.pair.campaign.pair"] == (
+        "campaign_config",
+        "active",
+        "campaigns/instances/pair/campaign.py",
+    )
+
+
 def test_factories_are_built_and_reported(package: tuple[str, Path]) -> None:
     name, root = package
     campaign = "campaigns/instances/a/campaign.py"
@@ -205,7 +236,8 @@ def test_benchmark_manifests_are_loaded(package: tuple[str, Path]) -> None:
     name, root = package
     _write(root / "benchmarks/ok/topic.json", json.dumps(_BENCHMARK))
     _write(
-        root / "benchmarks/bad/topic.json", json.dumps({"name": "b", "objective": "o"})
+        root / "benchmarks/bad/topic.json",
+        json.dumps({"name": "b", "objective": "o"}),
     )
     _write(root / "benchmarks/broken/topic.json", "{not json")
     _write(root / "benchmarks/list/topic.json", json.dumps(["benchmark"]))

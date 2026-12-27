@@ -41,7 +41,7 @@ from evalarium.experimental.gabriel.skills.core.provide import ProvidedSkills
 
 
 if TYPE_CHECKING:
-    from evalarium.experimental.gabriel.evals.core.execution.results import (
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
         ExecutionResult,
     )
 
@@ -149,7 +149,7 @@ def _install_knowop(monkeypatch: pytest.MonkeyPatch) -> _KnowOp:
         return ProvidedSkills(
             skills_dir=output_dir / ".sagent" / "skills",
             sources=tuple(str(path) for path in campaign_skill_paths),
-            digests={},
+            digests={str(path): "digest" for path in campaign_skill_paths},
         )
 
     monkeypatch.setattr(executor, "provide_session_skills", fake_provide)
@@ -794,6 +794,48 @@ def test_a_trackinizer_adapter_takes_the_declared_exports(tmp_path: Path) -> Non
         tmp_path / "seed.jsonl",
         True,
     )
+
+
+def test_a_successful_run_records_skill_digests(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_knowop(monkeypatch)
+    skill = tmp_path / "camp" / "SKILL.md"
+    skill.parent.mkdir()
+    skill.write_text("skill", encoding="utf-8")
+    campaign = _campaign()
+    campaign.skills = (skill,)
+    evaluation = _evaluation(tmp_path, campaign=campaign)
+    result = _run(
+        _executor(result_path=tmp_path / "result.json"),
+        evaluation,
+        run_id="r",
+    )
+    assert result.artifacts["skill_digests"] == {str(skill): "digest"}
+    assert result.artifacts["campaign_result"] == str(tmp_path / "result.json")
+
+
+def test_an_unknown_knowop_placement_fails_the_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_knowop(monkeypatch)
+    evaluation = _evaluation(tmp_path)
+    evaluation.runtime.knowop.placement = "elsewhere"
+    with pytest.raises(ValueError, match="placement"):
+        _run(_executor(), evaluation, run_id="r")
+
+
+def test_host_placement_requires_a_host_name(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_knowop(monkeypatch)
+    evaluation = _evaluation(tmp_path)
+    evaluation.runtime.knowop.placement = "host"
+    with pytest.raises(ValueError, match="host name"):
+        _run(_executor(), evaluation, run_id="r")
 
 
 if __name__ == "__main__":

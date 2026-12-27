@@ -5,7 +5,7 @@ import pytest
 from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
     CandidateManifest,
 )
-from evalarium.experimental.gabriel.evals.core.execution.results import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     ExecutionResult,
 )
 

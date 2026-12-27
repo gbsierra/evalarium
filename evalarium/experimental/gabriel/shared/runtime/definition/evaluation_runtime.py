@@ -56,8 +56,13 @@ class EvaluationRuntime:
         self.trackinizer = config.trackinizer.make()
         self.repositories: dict[str, Path] = {}
         self.launcher_environment: dict[str, str] = {}
-        self.launcher_environment_inherit = ("PATH", "USER", "LANG", "LC_ALL")
-        self.launcher_environment_required = ("HOME", "PATH")
+        self.launcher_environment_inherit: tuple[str, ...] = (
+            "PATH",
+            "USER",
+            "LANG",
+            "LC_ALL",
+        )
+        self.launcher_environment_required: tuple[str, ...] = ("HOME", "PATH")
 
     def local_launcher_environment(self) -> dict[str, str]:
         """Build the explicit environment passed to local launcher processes.

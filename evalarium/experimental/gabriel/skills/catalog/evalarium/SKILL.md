@@ -123,28 +123,27 @@ A/B comparisons belong in `evals/`, not in a benchmark package.
 One `Evaluation.Config` is one complete experiment.
 
 ```python
-def baseline() -> Evaluation.Config:
-    """AirCopBench campaign baseline arm (without System One)."""
+def webmainbench() -> Evaluation.Config:
+    """Library layer: measure WeSearch HTML extraction on WebMainBench."""
     evaluation = Evaluation.Config()
-    evaluation.campaigns["aircopbench"] = aircopbench()
-    evaluation.collector = AirCopBenchCollector.Config()
+    evaluation.benchmarks = (web_knowledge_access(),)
     return evaluation
 ```
 
 A fork calls the named parent and changes one thing:
 
 ```python
-def systemone() -> Evaluation.Config:
-    """AirCopBench campaign with the native System One integration enabled."""
-    evaluation = baseline()
-    runtime = evaluation.runtime
-    runtime.knowop.session_environment["SYSTEMONE_ENABLED"] = "1"
+def wcxb() -> Evaluation.Config:
+    """Sagent layer: fetch WCXB pages, then score both WeSearch benchmarks."""
+    evaluation = Evaluation.Config()
+    evaluation.benchmarks = (web_knowledge_access(), agentic_research())
+    evaluation.executor = KnowOpExecutor.Config()
     return evaluation
 ```
 
 - The factory docstring is the human contract. Launch copies it onto `doc`.
 - Launch fills `name` from the catalog package and factory, such as
-  `systemone_aircopbench.baseline`. An explicit `name` wins.
+  `wesearch_example.webmainbench`. An explicit `name` wins.
 - `campaigns` are named compositions. `benchmarks` are the catalog benchmarks this evaluation measures.
 - `runtime` owns declared launch settings, including the execution budget and `runtime.trackinizer` for the graph, restore, export, and local deployment. Machine paths overlay at launch from that evaluation's local runtime file.
 - `executor` launches Sagent work. A campaign evaluation uses KnowOp when this is empty. A Sagent evaluation without a campaign sets KnowOp.

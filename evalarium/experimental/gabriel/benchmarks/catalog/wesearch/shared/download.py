@@ -15,14 +15,19 @@ import re
 
 from treekle import json_loads
 
-import httpx
-
 from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.data import (
     data_root,
     iter_jsonl,
     require_memory_headroom,
 )
+from evalarium.experimental.gabriel.shared.lib.http import (
+    HttpDownloadError,
+    stream_file,
+)
 
+
+_THIS: Final[Path] = Path(__file__).resolve()
+_CWD: Final[Path] = _THIS.parent
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -32,30 +37,23 @@ class AssetDownloadError(RuntimeError):
     """A needed WeSearch slice could not be downloaded or prepared."""
 
 
-_WEBMAINBENCH_REPO: Final[str] = "opendatalab/WebMainBench"
-_WEBMAINBENCH_REV: Final[str] = "5da0972e9b58d0c7891ae75053ced97c268f52e3"
 _WEBMAINBENCH_FILE: Final[str] = "WebMainBench_545.jsonl"
-_WEBMAINBENCH_BYTES: Final[int] = 109_097_918
-_WCXB_REPO: Final[str] = "murrough-foley/web-content-extraction-benchmark"
-_WCXB_REV: Final[str] = "be72432cfa012ac918af47010bf106a2801afeef"
-_WCXB_CASES: Final[tuple[str, ...]] = ("2869", "0361", "0537")
 _CC_SELECT: Final[re.Pattern[str]] = re.compile(
     r'\s+cc-select=(?:"[^"]*"|\'[^\']*\'|[^\s>]+)',
-)
-_CATALOG: Final[Path] = Path(__file__).resolve().parents[1]
-_WEBMAINBENCH_CASES: Final[Path] = (
-    _CATALOG
-    / "web_knowledge_access"
-    / "categories"
-    / "retrieval"
-    / "panels"
-    / "webmainbench"
-    / "cases.json"
 )
 
 
 def ensure_component_assets(component: str) -> None:
-    """Download and prepare the live slice for one WeSearch component."""
+    """Download and prepare the live slice for one WeSearch component.
+
+    Args:
+      component: ``web_knowledge_access`` or ``agentic_research``.
+
+    Raises:
+      AssetDownloadError: If the component is unknown or a slice cannot be
+        prepared.
+
+    """
     _refuse_repo_destination(data_root(component))
     if component == "web_knowledge_access":
         _ensure_webmainbench()
@@ -76,8 +74,19 @@ def prepare_webmainbench(
     destination: Path,
     case_ids: Iterable[str],
 ) -> None:
-    """Write the declared WebMainBench development slice from a source dump."""
-    wanted = tuple(dict.fromkeys(str(case_id) for case_id in case_ids))
+    """Write the declared WebMainBench development slice from a source dump.
+
+    Args:
+      source: The upstream JSONL dump.
+      destination: The component data root that receives the prepared files.
+      case_ids: The declared development case IDs to keep.
+
+    Raises:
+      AssetDownloadError: If the case list is empty or a declared case is
+        missing from the dump.
+
+    """
+    wanted = tuple(dict.fromkeys(case_ids))
     if not wanted:
         raise AssetDownloadError("WebMainBench case list is empty")
     remaining = set(wanted)
@@ -116,7 +125,7 @@ def prepare_webmainbench(
                         "track_id": case_id,
                         "split": "dev",
                         "groundtruth_content": str(
-                            row.get("groundtruth_content") or ""
+                            row.get("groundtruth_content") or "",
                         ),
                         "meta": meta,
                     },
@@ -132,29 +141,28 @@ def prepare_webmainbench(
         gold_tmp.unlink(missing_ok=True)
         missing = ", ".join(sorted(remaining)[:5])
         raise AssetDownloadError(
-            f"WebMainBench source omitted declared cases: {missing}"
+            f"WebMainBench source omitted declared cases: {missing}",
         )
     inputs_tmp.replace(inputs_path)
     gold_tmp.replace(gold_path)
 
 
 def download_file(url: str, destination: Path) -> None:
-    """Stream one public file to ``destination``."""
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    partial = destination.with_name(destination.name + ".part")
+    """Stream one public file to ``destination``.
+
+    Args:
+      url: The public file to fetch.
+      destination: The completed file path.
+
+    Raises:
+      AssetDownloadError: If the request fails or the destination cannot be
+        written.
+
+    """
     try:
-        with (
-            httpx.Client(follow_redirects=True, timeout=120.0) as client,
-            client.stream("GET", url) as response,
-            partial.open("wb") as handle,
-        ):
-            response.raise_for_status()
-            for chunk in response.iter_bytes():
-                handle.write(chunk)
-        partial.replace(destination)
-    except (httpx.HTTPError, OSError) as error:
-        partial.unlink(missing_ok=True)
-        raise AssetDownloadError(f"download failed for {url}: {error}") from error
+        stream_file(url, destination, timeout=120.0)
+    except HttpDownloadError as error:
+        raise AssetDownloadError(str(error)) from error
 
 
 def _ensure_webmainbench() -> None:
@@ -164,10 +172,14 @@ def _ensure_webmainbench() -> None:
     case_ids = _webmainbench_case_ids()
     if _jsonl_has_ids(inputs_path, case_ids) and _jsonl_has_ids(gold_path, case_ids):
         return
-    require_memory_headroom(needed_bytes=_WEBMAINBENCH_BYTES)
+    require_memory_headroom(needed_bytes=109_097_918)
     raw_path = root / "artifacts" / "webmainbench" / _WEBMAINBENCH_FILE
     download_file(
-        huggingface_url(_WEBMAINBENCH_REPO, _WEBMAINBENCH_REV, _WEBMAINBENCH_FILE),
+        huggingface_url(
+            "opendatalab/WebMainBench",
+            "5da0972e9b58d0c7891ae75053ced97c268f52e3",
+            _WEBMAINBENCH_FILE,
+        ),
         raw_path,
     )
     try:
@@ -181,7 +193,7 @@ def _ensure_wcxb() -> None:
     gold_dir = root / "artifacts" / "wcxb" / "dev" / "ground-truth"
     missing = [
         case_id
-        for case_id in _WCXB_CASES
+        for case_id in ("2869", "0361", "0537")
         if not _wcxb_gold_ready(gold_dir / f"{case_id}.json")
     ]
     if not missing:
@@ -191,8 +203,8 @@ def _ensure_wcxb() -> None:
         destination = gold_dir / f"{case_id}.json"
         download_file(
             huggingface_url(
-                _WCXB_REPO,
-                _WCXB_REV,
+                "murrough-foley/web-content-extraction-benchmark",
+                "be72432cfa012ac918af47010bf106a2801afeef",
                 f"dev/ground-truth/{case_id}.json",
             ),
             destination,
@@ -203,7 +215,17 @@ def _ensure_wcxb() -> None:
 
 
 def _webmainbench_case_ids() -> tuple[str, ...]:
-    payload = json_loads(_WEBMAINBENCH_CASES.read_bytes())
+    payload = json_loads(
+        (
+            _CWD.parent
+            / "web_knowledge_access"
+            / "categories"
+            / "retrieval"
+            / "panels"
+            / "webmainbench"
+            / "cases.json"
+        ).read_bytes(),
+    )
     sources = payload.get("sources") if isinstance(payload, dict) else None
     if not isinstance(sources, list) or not sources:
         raise AssetDownloadError("WebMainBench cases.json has no sources")
@@ -246,8 +268,8 @@ def _refuse_repo_destination(path: Path) -> None:
 
 
 def _evalarium_root() -> Path | None:
-    for parent in Path(__file__).resolve().parents:
-        if (parent / "pyproject.toml").is_file() and (parent / ".git").exists():
+    for parent in _THIS.parents:
+        if (parent / "pyproject.toml").is_file() and (parent / "evalarium").is_dir():
             return parent
     return None
 

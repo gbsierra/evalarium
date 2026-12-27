@@ -3,17 +3,32 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
 import json
 
 import pytest
 
+from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared import (
+    download,
+)
 from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.download import (
     AssetDownloadError,
+    _evalarium_root,
+    _jsonl_has_ids,
+    _refuse_repo_destination,
+    _wcxb_gold_ready,
+    _webmainbench_case_ids,
+    download_file,
     ensure_component_assets,
     huggingface_url,
     prepare_webmainbench,
 )
+from evalarium.experimental.gabriel.shared.lib.http import HttpDownloadError
+
+
+_THIS: Final[Path] = Path(__file__).resolve()
+_CWD: Final[Path] = _THIS.parent
 
 
 def _skip_memory_check(*, needed_bytes: int = 0) -> None:
@@ -221,8 +236,8 @@ def test_ensure_reuses_cached_wcxb_gold(
 def test_ensure_refuses_a_destination_inside_the_repo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    repo = Path(__file__).resolve()
-    while not ((repo / "pyproject.toml").is_file() and (repo / ".git").exists()):
+    repo = _THIS
+    while not ((repo / "pyproject.toml").is_file() and (repo / "evalarium").is_dir()):
         if repo.parent == repo:
             pytest.skip("Evalarium checkout root was not found")
         repo = repo.parent
@@ -230,6 +245,163 @@ def test_ensure_refuses_a_destination_inside_the_repo(
 
     with pytest.raises(AssetDownloadError, match="outside the Evalarium checkout"):
         ensure_component_assets("agentic_research")
+
+
+def test_unknown_component_is_refused() -> None:
+    with pytest.raises(AssetDownloadError, match="unknown WeSearch component"):
+        ensure_component_assets("not-a-component")
+
+
+def test_prepare_webmainbench_refuses_an_empty_case_list(tmp_path: Path) -> None:
+    source = tmp_path / "source.jsonl"
+    source.write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(AssetDownloadError, match="case list is empty"):
+        prepare_webmainbench(source, tmp_path / "cache", ())
+
+
+def test_download_file_wraps_http_failures(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def fail(url: str, destination: Path, *, timeout: float) -> None:
+        del url, destination, timeout
+        raise HttpDownloadError("offline")
+
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.download.stream_file",
+        fail,
+    )
+
+    with pytest.raises(AssetDownloadError, match="offline"):
+        download_file("https://example.test/file", tmp_path / "file.bin")
+
+
+def test_cached_webmainbench_slice_skips_download(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("REKURSIV_DATA_DIR", str(tmp_path))
+    cache = (
+        tmp_path / "wesearch" / "web_knowledge_access" / "artifacts" / "webmainbench"
+    )
+    cache.mkdir(parents=True)
+    (cache / "inputs.jsonl").write_text('{"track_id": "keep-1"}\n', encoding="utf-8")
+    (cache / "dev_val_gt.jsonl").write_text(
+        '{"track_id": "keep-1"}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.download._webmainbench_case_ids",
+        lambda: ("keep-1",),
+    )
+
+    def fail_download(url: str, destination: Path) -> None:
+        raise AssertionError(f"unexpected download {url} -> {destination}")
+
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.download.download_file",
+        fail_download,
+    )
+
+    ensure_component_assets("web_knowledge_access")
+
+
+def test_unusable_wcxb_gold_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("REKURSIV_DATA_DIR", str(tmp_path))
+
+    def fake_download(url: str, destination: Path) -> None:
+        del url
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.download.download_file",
+        fake_download,
+    )
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.download.require_memory_headroom",
+        _skip_memory_check,
+    )
+
+    with pytest.raises(AssetDownloadError, match="unusable"):
+        ensure_component_assets("agentic_research")
+
+
+def test_download_file_writes_the_streamed_body(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def fake_stream(url: str, destination: Path, *, timeout: float) -> None:
+        del url, timeout
+        destination.write_text("ok", encoding="utf-8")
+
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.download.stream_file",
+        fake_stream,
+    )
+    destination = tmp_path / "file.bin"
+    download_file("https://example.test/file", destination)
+    assert destination.read_text(encoding="utf-8") == "ok"
+
+
+def test_webmainbench_case_ids_come_from_the_declared_manifest() -> None:
+    case_ids = _webmainbench_case_ids()
+    assert len(case_ids) == 350
+    assert case_ids[0]
+
+
+def _short_case_list(payload: object) -> dict[str, object]:
+    del payload
+    return {"sources": [{"metadata": {"unit_ids": ["only-one"]}}]}
+
+
+def test_webmainbench_case_ids_require_a_complete_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def empty_manifest(payload: object) -> dict[str, object]:
+        del payload
+        return {}
+
+    monkeypatch.setattr(download, "json_loads", empty_manifest)
+    with pytest.raises(AssetDownloadError, match="no sources"):
+        _webmainbench_case_ids()
+
+    monkeypatch.setattr(
+        download,
+        "json_loads",
+        _short_case_list,
+    )
+    with pytest.raises(AssetDownloadError, match="350 case IDs"):
+        _webmainbench_case_ids()
+
+
+def test_download_helpers_allow_a_destination_outside_any_checkout(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(download, "_THIS", tmp_path / "download.py")
+    assert _evalarium_root() is None
+    _refuse_repo_destination(tmp_path / "cache")
+
+
+def test_jsonl_and_wcxb_helpers_reject_incomplete_files(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.jsonl"
+    assert not _jsonl_has_ids(missing, ("a",))
+    path = tmp_path / "rows.jsonl"
+    path.write_text('{"track_id": "a"}\n', encoding="utf-8")
+    assert _jsonl_has_ids(path, ("a",))
+    assert not _jsonl_has_ids(path, ("a", "b"))
+    gold = tmp_path / "gold.json"
+    assert not _wcxb_gold_ready(gold)
+    gold.write_text("{", encoding="utf-8")
+    assert not _wcxb_gold_ready(gold)
+    gold.write_text('{"ground_truth": {"title": "t"}}', encoding="utf-8")
+    assert _wcxb_gold_ready(gold)
+    assert _evalarium_root() is not None
 
 
 def test_prepare_webmainbench_fails_when_a_declared_case_is_missing(

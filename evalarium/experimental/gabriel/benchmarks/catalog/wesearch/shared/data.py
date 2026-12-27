@@ -7,7 +7,7 @@ downloaded files live under the user cache. Dataset bytes stay outside Git.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 import os
 import pwd
@@ -22,18 +22,24 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
-_MIN_AVAILABLE_BYTES: Final[int] = 1536 * 1024 * 1024
-
-
 def data_root(component: str) -> Path:
     """Return the operator-local data directory for one WeSearch component.
 
     ``REKURSIV_DATA_DIR`` selects the shared root when it is set. Otherwise,
     WeSearch data lives below the user's cache directory.
+
+    Args:
+      component: The WeSearch component name.
+
+    Returns:
+      path: The resolved component data directory.
+
     """
-    base = os.environ.get("REKURSIV_DATA_DIR", "")
+    base = os.environ.get("REKURSIV_DATA_DIR")
     root = (
-        Path(base).expanduser() if base else cache_dir() / "rekursiv-ai" / "evalarium"
+        Path(base).expanduser()
+        if base is not None and base
+        else cache_dir() / "rekursiv-ai" / "evalarium"
     )
     return (root / "wesearch" / component).resolve()
 
@@ -47,8 +53,17 @@ def find_asset(component: str, *relative: str) -> Path | None:
 
 
 def ensure_wesearch_on_path(repository: str | Path | None = None) -> Path | None:
-    """Put an already-present WeSearch checkout on ``sys.path`` when needed."""
-    if repository:
+    """Put an already-present WeSearch checkout on ``sys.path`` when needed.
+
+    Args:
+      repository: An explicit checkout. ``None`` reads ``WESEARCH_REPO``, then
+        the default home checkout.
+
+    Returns:
+      path: The checkout that was loaded, or ``None`` when none is present.
+
+    """
+    if repository is not None and repository != "":
         resolved = Path(repository).expanduser().resolve()
         if not resolved.is_dir():
             return None
@@ -58,7 +73,12 @@ def ensure_wesearch_on_path(repository: str | Path | None = None) -> Path | None
     candidates: list[Path] = []
     if explicit:
         candidates.append(Path(explicit).expanduser())
-    candidates.append(_operator_home() / "rekursiv" / "rekursiv_repos" / "wesearch")
+    candidates.append(
+        Path(pwd.getpwuid(os.getuid()).pw_dir)
+        / "rekursiv"
+        / "rekursiv_repos"
+        / "wesearch",
+    )
     for path in candidates:
         resolved = path.resolve()
         if not resolved.is_dir():
@@ -69,19 +89,35 @@ def ensure_wesearch_on_path(repository: str | Path | None = None) -> Path | None
 
 
 def iter_jsonl(path: Path) -> Iterator[dict[str, object]]:
-    """Yield JSONL objects one line at a time."""
+    """Yield JSONL objects one line at a time.
+
+    Args:
+      path: The JSONL file to read.
+
+    Yields:
+      row: One decoded object from a non-empty line.
+
+    """
     with path.open(encoding="utf-8") as handle:
         for line in handle:
             if line.strip():
                 payload = json_loads(line)
                 if isinstance(payload, dict):
-                    yield {str(key): value for key, value in payload.items()}
+                    yield dict(payload)
 
 
 def require_memory_headroom(*, needed_bytes: int = 0) -> None:
-    """Refuse heavy work when WSL does not have enough free memory."""
+    """Refuse heavy work when WSL does not have enough free memory.
+
+    Args:
+      needed_bytes: Extra bytes the upcoming work expects to allocate.
+
+    Raises:
+      MemoryError: If available memory is below the reserved headroom.
+
+    """
     available = _available_memory_bytes()
-    required = needed_bytes + _MIN_AVAILABLE_BYTES
+    required = needed_bytes + 1536 * 1024 * 1024
     if available < required:
         raise MemoryError(
             "refusing heavy WeSearch work: "
@@ -97,11 +133,7 @@ def _available_memory_bytes() -> int:
                 return int(line.split()[1]) * 1024
     page = os.sysconf("SC_PAGE_SIZE")
     available = os.sysconf("SC_AVPHYS_PAGES")
-    return int(page * available)
-
-
-def _operator_home() -> Path:
-    return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    return page * available
 
 
 def _load_wesearch_checkout(repository: Path) -> None:

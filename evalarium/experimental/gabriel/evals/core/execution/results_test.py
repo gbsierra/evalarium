@@ -3,8 +3,10 @@ from __future__ import annotations
 from dataclasses import replace
 
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
-from evalarium.experimental.gabriel.evals.core.execution.results import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     ExecutionResult,
+)
+from evalarium.experimental.gabriel.evals.core.execution.results import (
     normalize_execution_result,
 )
 

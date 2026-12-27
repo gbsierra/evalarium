@@ -10,9 +10,11 @@ journal download plus stop.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import re
 import subprocess
+import tempfile
 import time
 
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.session import (
@@ -32,6 +34,10 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.ses
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.send import (
     send_agent_prompt,
 )
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def run_knowop(
@@ -76,7 +82,7 @@ def run_knowop(
     command = run_command(spec)
     log_path = (spec.log_path or Path("knowop-run.log")).expanduser().resolve()
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    completed = _launch(spec, command)
+    completed = _launch(spec, command, sleep=time.sleep)
     output = completed.stdout + completed.stderr
     log_path.write_bytes(output.encode())
     if completed.returncode:
@@ -131,7 +137,11 @@ def run_knowop(
             )
         try:
             _wait_for_session(
-                spec, session_id=session_id, log_path=log_path, logged=output
+                spec,
+                session_id=session_id,
+                log_path=log_path,
+                logged=output,
+                sleep=time.sleep,
             )
         except subprocess.TimeoutExpired as error:
             session_log = download_session(
@@ -168,6 +178,7 @@ def _wait_for_session(
     session_id: str,
     log_path: Path,
     logged: str,
+    sleep: Callable[[float], None],
 ) -> None:
     """Wait until KnowOp status no longer lists the session as a live run."""
     prefix = session_id[:8]
@@ -199,25 +210,32 @@ def _wait_for_session(
             return
         if deadline is not None and time.monotonic() >= deadline:
             raise subprocess.TimeoutExpired(completed.args, spec.timeout_seconds or 0)
-        time.sleep(1.0)
+        sleep(1.0)
 
 
 def _session_ended(spec: KnowOpRunSpec, session_id: str) -> bool:
     """Return whether the downloaded session journal already ended."""
-    destination = Path("/tmp") / f"knowop-session-{session_id}.jsonl"  # noqa: S108 -- Existing wait journal path.
-    journal = download_session(spec, session_id=session_id, destination=destination)
-    if journal is None or not journal.is_file():
-        return False
-    try:
-        lines = [
-            line for line in journal.read_text(encoding="utf-8").splitlines() if line
-        ]
-    except OSError:
-        return False
-    if not lines:
-        return False
-    last = lines[-1]
-    return "message_ended" in last or '"outcome": "answered"' in last
+    with tempfile.TemporaryDirectory(prefix="run-") as directory:
+        destination = Path(directory) / f"knowop-session-{session_id}.jsonl"
+        journal = download_session(
+            spec,
+            session_id=session_id,
+            destination=destination,
+        )
+        if journal is None or not journal.is_file():
+            return False
+        try:
+            lines = [
+                line
+                for line in journal.read_text(encoding="utf-8").splitlines()
+                if line
+            ]
+        except OSError:
+            return False
+        if not lines:
+            return False
+        last = lines[-1]
+        return "message_ended" in last or '"outcome": "answered"' in last
 
 
 # KnowOp may fail before creating a session when the network or DNS briefly drops. A
@@ -226,6 +244,8 @@ def _session_ended(spec: KnowOpRunSpec, session_id: str) -> bool:
 def _launch(
     spec: KnowOpRunSpec,
     command: list[str],
+    *,
+    sleep: Callable[[float], None],
 ) -> subprocess.CompletedProcess[str]:
     """Run ``knowop run``, retrying only a pre-session transport failure."""
     for _ in range(spec.launch_attempts - 1):
@@ -237,7 +257,7 @@ def _launch(
             or not _is_transient_transport_error(output)
         ):
             return completed
-        time.sleep(spec.launch_retry_delay_seconds)
+        sleep(spec.launch_retry_delay_seconds)
     return launch_once(spec, command)
 
 

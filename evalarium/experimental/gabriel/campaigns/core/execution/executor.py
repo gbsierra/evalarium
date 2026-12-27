@@ -22,7 +22,7 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.ses
 from evalarium.experimental.gabriel.campaigns.core.execution.inputs import (
     read_campaign_input_recipe,
 )
-from evalarium.experimental.gabriel.evals.core.execution.results import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     ExecutionResult,
 )
 from evalarium.experimental.gabriel.skills import provide_session_skills
@@ -37,126 +37,6 @@ if TYPE_CHECKING:
         PreparedRun,
     )
     from evalarium.experimental.gabriel.shared.runtime import KnowOpSession
-
-
-def _format_time_limit(seconds: float | None) -> str:
-    """Format the session time limit as a seconds string for KnowOp's run spec."""
-    if seconds is None:
-        return ""
-    whole = int(seconds)
-    if seconds != whole:
-        raise ValueError("KnowOp time limits must be whole seconds")
-    return str(whole)
-
-
-def _compose_knowop_system_prompt(
-    prepared_run: PreparedRun,
-    *,
-    knowop_executable: Path,
-    knowop_profile: str,
-    knowop_host: str,
-    result_path: str,
-    native_time_limit: float | None,
-    target_values: Mapping[str, str],
-    session_environment: Mapping[str, str],
-    session_environment_mode: str,
-) -> str:
-    """Assemble the authoritative system prompt passed to KnowOp."""
-    if native_time_limit is not None:
-        drain_seconds = (
-            native_time_limit * 0.2
-            if native_time_limit < 120
-            else max(120, min(300, native_time_limit * 0.2))
-        )
-        child_deadline = native_time_limit - drain_seconds
-        deadline_lines = (
-            f"- Parent session limit: {int(native_time_limit)} seconds\n"
-            f"- Reserve at least {int(drain_seconds)} seconds for result drain\n"
-            f"- Child-work deadline: stop submitting work by {int(child_deadline)} seconds\n"
-        )
-    else:
-        deadline_lines = (
-            "- Parent session limit: provider-defined; reserve drain time explicitly\n"
-        )
-    target_lines = "".join(
-        f"- {name}: {value}\n" for name, value in sorted(target_values.items())
-    )
-    target_instructions = (
-        f"Resolved native target context (authoritative):\n{target_lines}"
-        if target_lines
-        else ""
-    )
-    trax_invocation = target_values.get("Trax executable")
-    tool_instructions = (
-        "When invoking the target's native tools, use the exact command "
-        f"provided above: {trax_invocation}. Do not use a saved default "
-        "or an unqualified executable.\n"
-        if trax_invocation is not None
-        else ""
-    )
-    campaign = prepared_run.primary_campaign
-    input_contract = read_campaign_input_recipe(
-        None if campaign is None else campaign.input_manifest,
-    )
-    base_prompt = prepared_run.rendered_prompt
-    for key, value in prepared_run.session_env.items():
-        base_prompt = base_prompt.replace(f"{{{{{key}}}}}", value)
-    session_env_section = ""
-    if session_environment_mode == "prompt" and session_environment:
-        env_lines = "".join(
-            f"- {name}={value}\n" for name, value in sorted(session_environment.items())
-        )
-        session_env_section = (
-            f"Authoritative session environment (use these exact values):\n{env_lines}"
-        )
-    parts = [
-        base_prompt,
-        (
-            "\n\nResolved native execution target for this run (authoritative):\n"
-            f"- KnowOp executable: {knowop_executable}\n"
-            f"- KnowOp profile: {knowop_profile or '<unspecified>'}\n"
-            f"- KnowOp host: {knowop_host or '<unspecified>'}\n"
-            f"- Campaign result JSON: {result_path or '<declare result_path>'}\n"
-            f"{deadline_lines}"
-            f"{target_instructions}"
-            f"{session_env_section}"
-            "When invoking native tools, use the authoritative values above; do "
-            "not use saved defaults or another campaign.\n"
-            f"{tool_instructions}"
-        ),
-    ]
-    if input_contract:
-        parts.append(
-            "For native inputs, follow the input contract below exactly. Do not "
-            "retype revisions from memory or invent a second acquisition recipe; "
-            "record any acquisition failure before retrying.\n\n"
-            "Authoritative campaign input contract:\n"
-            f"{input_contract}\n",
-        )
-    return "".join(parts)
-
-
-def _remote_knowop_session(knowop: KnowOpSession) -> bool:
-    """Return whether this session runs on a KnowOp host.
-
-    Raises:
-      ValueError: If the placement is unknown, or a remote session lacks a
-        host name or host-side cwd.
-
-    """
-    host = knowop.host
-    placement = knowop.placement or ("host" if host else "current")
-    if placement not in {"current", "host"}:
-        raise ValueError("KnowOp placement must be 'current' or 'host'")
-    if placement == "current":
-        return False
-    if not host:
-        raise ValueError("KnowOp host placement requires an explicit host name")
-    if not knowop.remote_cwd:
-        raise ValueError(
-            "remote KnowOp execution requires an explicit host-side cwd",
-        )
-    return True
 
 
 class KnowOpExecutor:
@@ -370,3 +250,117 @@ class KnowOpExecutor:
 
 
 __all__ = ["KnowOpExecutor"]
+
+
+def _format_time_limit(seconds: float | None) -> str:
+    """Format the session time limit as a seconds string for KnowOp's run spec."""
+    if seconds is None:
+        return ""
+    whole = int(seconds)
+    if seconds != whole:
+        raise ValueError("KnowOp time limits must be whole seconds")
+    return str(whole)
+
+
+def _compose_knowop_system_prompt(
+    prepared_run: PreparedRun,
+    *,
+    knowop_executable: Path,
+    knowop_profile: str,
+    knowop_host: str,
+    result_path: str,
+    native_time_limit: float | None,
+    target_values: Mapping[str, str],
+    session_environment: Mapping[str, str],
+    session_environment_mode: str,
+) -> str:
+    """Assemble the authoritative system prompt passed to KnowOp."""
+    if native_time_limit is not None:
+        drain_seconds = (
+            native_time_limit * 0.2
+            if native_time_limit < 120
+            else max(120, min(300, native_time_limit * 0.2))
+        )
+        child_deadline = native_time_limit - drain_seconds
+        deadline_lines = (
+            f"- Parent session limit: {int(native_time_limit)} seconds\n"
+            f"- Reserve at least {int(drain_seconds)} seconds for result drain\n"
+            f"- Child-work deadline: stop submitting work by {int(child_deadline)} seconds\n"
+        )
+    else:
+        deadline_lines = (
+            "- Parent session limit: provider-defined; reserve drain time explicitly\n"
+        )
+    target_lines = "".join(
+        f"- {name}: {value}\n" for name, value in sorted(target_values.items())
+    )
+    target_instructions = (
+        f"Resolved native target context (authoritative):\n{target_lines}"
+        if target_lines
+        else ""
+    )
+    trax_invocation = target_values.get("Trax executable")
+    tool_instructions = (
+        "When invoking the target's native tools, use the exact command "
+        f"provided above: {trax_invocation}. Do not use a saved default "
+        "or an unqualified executable.\n"
+        if trax_invocation is not None
+        else ""
+    )
+    campaign = prepared_run.primary_campaign
+    input_contract = read_campaign_input_recipe(
+        None if campaign is None else campaign.input_manifest,
+    )
+    base_prompt = prepared_run.rendered_prompt
+    for key, value in prepared_run.session_env.items():
+        base_prompt = base_prompt.replace(f"{{{{{key}}}}}", value)
+    session_env_section = ""
+    if session_environment_mode == "prompt" and session_environment:
+        env_lines = "".join(
+            f"- {name}={value}\n" for name, value in sorted(session_environment.items())
+        )
+        session_env_section = (
+            f"Authoritative session environment (use these exact values):\n{env_lines}"
+        )
+    parts = [
+        base_prompt,
+        (
+            "\n\nResolved native execution target for this run (authoritative):\n"
+            f"- KnowOp executable: {knowop_executable}\n"
+            f"- KnowOp profile: {knowop_profile or '<unspecified>'}\n"
+            f"- KnowOp host: {knowop_host or '<unspecified>'}\n"
+            f"- Campaign result JSON: {result_path or '<declare result_path>'}\n"
+            f"{deadline_lines}"
+            f"{target_instructions}"
+            f"{session_env_section}"
+            "When invoking native tools, use the authoritative values above; do "
+            "not use saved defaults or another campaign.\n"
+            f"{tool_instructions}"
+        ),
+    ]
+    if input_contract:
+        parts.append(
+            "For native inputs, follow the input contract below exactly. Do not "
+            "retype revisions from memory or invent a second acquisition recipe; "
+            "record any acquisition failure before retrying.\n\n"
+            "Authoritative campaign input contract:\n"
+            f"{input_contract}\n",
+        )
+    return "".join(parts)
+
+
+def _remote_knowop_session(knowop: KnowOpSession) -> bool:
+    """Return whether this session runs on a KnowOp host."""
+    host = knowop.host
+    placement = knowop.placement or ("host" if host else "current")
+    if placement not in {"current", "host"}:
+        raise ValueError("KnowOp placement must be 'current' or 'host'")
+    if placement == "current":
+        return False
+    if not host:
+        raise ValueError("KnowOp host placement requires an explicit host name")
+    if not knowop.remote_cwd:
+        raise ValueError(
+            "remote KnowOp execution requires an explicit host-side cwd",
+        )
+    return True

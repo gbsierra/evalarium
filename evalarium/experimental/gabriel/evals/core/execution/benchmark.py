@@ -18,7 +18,7 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.runner import (
     BenchmarkRun,
     run_benchmark,
 )
-from evalarium.experimental.gabriel.evals.core.execution.results import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     ExecutionResult,
 )
 

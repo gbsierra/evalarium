@@ -1,7 +1,11 @@
 """Sidecar tests for the WeSearch example factories."""
 
 from pathlib import Path
+from typing import Final
 
+from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+    Benchmark,
+)
 from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
     KnowOpExecutor,
 )
@@ -25,7 +29,7 @@ from evalarium.experimental.gabriel.shared.runtime import (
     KnowOpSession,
     TrackinizerGraph,
 )
-from typing import Final
+
 
 _CWD: Final[Path] = Path(__file__).resolve().parent
 
@@ -51,7 +55,9 @@ def test_webmainbench_factory_measures_extraction_without_sagent() -> None:
     assert evaluation.doc == webmainbench.__doc__
     assert not evaluation.campaigns
     assert len(evaluation.benchmarks) == 1
-    topic = evaluation.benchmarks[0].topic
+    benchmark = evaluation.benchmarks[0]
+    assert isinstance(benchmark, Benchmark.Config)
+    topic = benchmark.topic
     assert topic is not None
     assert topic.parent.name == "web_knowledge_access"
     assert built.executor is None
@@ -63,11 +69,12 @@ def test_wcxb_factory_starts_sagent_and_scores_both_benchmarks() -> None:
     built = evaluation.make()
     assert evaluation.name == "wesearch_example.wcxb"
     assert not evaluation.campaigns
-    assert tuple(
-        topic.topic.parent.name
-        for topic in evaluation.benchmarks
-        if topic.topic is not None
-    ) == ("web_knowledge_access", "agentic_research")
+    names: list[str] = []
+    for item in evaluation.benchmarks:
+        assert isinstance(item, Benchmark.Config)
+        if item.topic is not None:
+            names.append(item.topic.parent.name)
+    assert tuple(names) == ("web_knowledge_access", "agentic_research")
     assert isinstance(built.executor, KnowOpExecutor)
     assert built.executor.session_name == ""
     assert built.launches_sagent
@@ -76,7 +83,9 @@ def test_wcxb_factory_starts_sagent_and_scores_both_benchmarks() -> None:
     assert built.runtime.knowop.session_environment["WESEARCH_QUESTIONS_PATH"] == str(
         _QUESTIONS_PATH,
     )
-    assert set(evaluation.prompt.blocks) == {"wcxb"}
+    prompt = evaluation.prompt
+    assert isinstance(prompt, Prompt.Config)
+    assert set(prompt.blocks) == {"wcxb"}
     assert evaluation.skills == ("knowop-run",)
 
 
@@ -141,7 +150,7 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
 
 def test_protocol_declares_benchmark_and_campaign_arms() -> None:
     evaluations = protocol()
-    stamped = []
+    stamped: list[str] = []
     for factory_name, config in zip(
         ("webmainbench", "wcxb", "oscillator"),
         evaluations,

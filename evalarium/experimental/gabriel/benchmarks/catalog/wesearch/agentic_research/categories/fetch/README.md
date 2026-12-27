@@ -1,6 +1,6 @@
 # Category: fetch
 
-Topic: `agentic_research`  
+Topic: `agentic_research`
 Category: `fetch`
 
 ## Capability

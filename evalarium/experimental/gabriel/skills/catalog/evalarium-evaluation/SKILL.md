@@ -19,9 +19,9 @@ Each factory returns one `Evaluation.Config`. An A/B pair is two complete
 factories.
 
 ```python
-from evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments import (
-    baseline,
-    systemone,
+from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments import (
+    webmainbench,
+    wcxb,
 )
 ```
 
@@ -29,12 +29,12 @@ Inspect before launching:
 
 ```bash
 uv run python -m evalarium.experimental.gabriel.evals.core.execution \
-    evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments.baseline \
+    evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments.webmainbench \
     --print-only
 
 uv run python -m evalarium.experimental.gabriel.evals.core.execution \
-    evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments.baseline \
-    --diff-with evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments.systemone
+    evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments.webmainbench \
+    --diff-with evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments.wcxb
 ```
 
 `--print-only` pretty-prints the finalized config. `--diff-with` compares
@@ -48,7 +48,7 @@ Do not bake host paths into the evaluation factory.
 
 ```bash
 uv run python -m evalarium.experimental.gabriel.evals.core.execution \
-    evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments.systemone \
+    evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments.wcxb \
     --output-dir /opt/scratch/runs/pilot-out
 ```
 
@@ -84,11 +84,11 @@ EvaluationRunner.run(
     (
         evaluation_from_factory(
             "evalarium.experimental.gabriel.evals.catalog."
-            "systemone_aircopbench.experiments.baseline",
+            "wesearch_example.experiments.webmainbench",
         ),
         evaluation_from_factory(
             "evalarium.experimental.gabriel.evals.catalog."
-            "systemone_aircopbench.experiments.systemone",
+            "wesearch_example.experiments.wcxb",
         ),
     ),
     output_dir=output_dir,
@@ -132,20 +132,19 @@ from evalarium.experimental.gabriel.evals.core.execution.launch import (
 )
 from evalarium.experimental.gabriel.evals.core import build_comparison
 
-baseline = evaluation_from_factory(
+webmainbench = evaluation_from_factory(
     "evalarium.experimental.gabriel.evals.catalog."
-    "systemone_aircopbench.experiments.baseline",
+    "wesearch_example.experiments.webmainbench",
 )
-systemone = evaluation_from_factory(
-    "evalarium.experimental.gabriel.evals.catalog."
-    "systemone_aircopbench.experiments.systemone",
+wcxb = evaluation_from_factory(
+    "evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments.wcxb",
 )
 receipts = load_receipts(output_dir)
 report = build_comparison(
     receipts,
     metric="primary_score",
     higher_is_better=True,
-    evaluations=(baseline.name, systemone.name),
+    evaluations=(webmainbench.name, wcxb.name),
     require_all_evaluations=True,
 )
 ```

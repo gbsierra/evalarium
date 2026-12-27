@@ -11,8 +11,10 @@ class TrackinizerDeployment:
     class Config(Fig["TrackinizerDeployment"]):
         url: str = ""
         """HTTP endpoint URL this deployment binds or attaches to."""
+
         start_server: bool = False
         """Whether this deployment owns server startup and shutdown."""
+
         isolate_datadir_per_run: bool = False
         """Whether each run receives a dedicated database directory."""
 

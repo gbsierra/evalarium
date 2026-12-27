@@ -9,7 +9,13 @@ from treekle import json_dumps, json_loads
 
 import pytest
 
+from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+    Benchmark,
+)
 from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
+    KnowOpExecutor,
+)
 from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
@@ -55,7 +61,7 @@ def _evaluation(tmp_path: Path) -> Evaluation.Config:
 def test_evaluation_config_rejects_unknown_fields() -> None:
     evaluation = Evaluation.Config()
     with pytest.raises(AttributeError):
-        evaluation.primary_metrc = "typo"  # pyright: ignore[reportAttributeAccessIssue] -- Deliberately test a rejected typo.  # pyrefly: ignore[missing-attribute] -- Deliberately test a rejected typo.
+        evaluation.__setattr__("primary_metrc", "typo")
 
 
 def test_treekle_roundtrip_preserves_evaluation_config(tmp_path: Path) -> None:
@@ -99,6 +105,40 @@ def test_traverse_replaces_the_evaluation_budget() -> None:
     assert isinstance(budget, ExecutionBudget.Config)
     assert budget.max_duration_seconds == 120
     assert budget.max_cost_usd == 1.0
+
+
+def test_evaluation_make_builds_campaign_and_benchmark_runs() -> None:
+    campaign = Evaluation.Config()
+    campaign.name = "campaign-eval"
+    campaign.campaigns["campaign"] = Campaign.Config(name="campaign")
+    campaign.skills = ("priml",)
+    made = campaign.make()
+    assert isinstance(made.executor, KnowOpExecutor)
+    assert made.launches_sagent
+    unfinished = Evaluation.Config()
+    unfinished.name = "campaign-eval"
+    unfinished.campaigns["campaign"] = Campaign.Config(name="campaign")
+    direct = Evaluation(unfinished)
+    assert isinstance(direct.executor, KnowOpExecutor)
+    assert made.skills == ("priml",)
+    assert made.base_config_sha256
+    assert made.resolved_config_sha256 == made.base_config_sha256
+
+    benchmark = Evaluation.Config()
+    benchmark.name = "bench-eval"
+    benchmark.benchmarks = (Benchmark.Config(),)
+    scored = benchmark.make()
+    assert scored.executor is None
+    assert not scored.launches_sagent
+    assert scored.benchmarks
+
+    with pytest.raises(ValueError, match="must not be empty"):
+        Evaluation(Evaluation.Config())
+
+    empty = Evaluation.Config()
+    empty.name = "empty"
+    with pytest.raises(ValueError, match="at least one campaign or benchmark"):
+        empty.make()
 
 
 if __name__ == "__main__":

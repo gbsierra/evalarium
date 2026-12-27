@@ -181,7 +181,19 @@ def native_skill(name: str) -> NativeSkill:
 
 
 def required_native_skills(names: tuple[str, ...]) -> tuple[NativeSkill, ...]:
-    """Return the declared native skills, plus ``trax`` when a Trax kind is named."""
+    """Return the declared native skills, plus ``trax`` when a Trax kind is named.
+
+    Args:
+      names: Native skill names declared by an evaluation.
+
+    Returns:
+      skills: The resolved native skills, with ``trax`` inserted before the
+        first Trax kind skill.
+
+    Raises:
+      KeyError: If a named skill is unknown.
+
+    """
     wanted: list[str] = []
     for name in names:
         if name.startswith("trax-") and "trax" not in wanted:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Self, cast
 
 import subprocess
 
@@ -14,6 +14,7 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinize
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.environment import (
     TrackinizerAdapter,
+    build_trackinizer_adapter,
     export_trackinizer_graph,
     initialize_trackinizer_environment,
     inspect_trackinizer_environment,
@@ -574,8 +575,15 @@ def _adapter(
     config.initial_export = initial_export
     config.final_export = final_export
     unset = flags.get("trax_environment_unset")
-    if isinstance(unset, tuple) and all(isinstance(item, str) for item in unset):
-        config.trax_environment_unset = unset
+    if isinstance(unset, tuple):
+        names: list[str] = []
+        for item in cast(tuple[object, ...], unset):
+            if not isinstance(item, str):
+                names = []
+                break
+            names.append(item)
+        else:
+            config.trax_environment_unset = tuple(names)
     if "readiness_kind" in flags:
         config.readiness_kind = str(flags["readiness_kind"])
     min_rows = flags.get("readiness_min_rows")
@@ -835,6 +843,20 @@ def test_a_restore_without_prepare_serves_the_target_database(
         *_SERVER_FLAGS,
     ]
     assert (tmp_path / "trackinizer-server.log").is_file()
+
+
+def test_an_unbound_adapter_requires_a_target() -> None:
+    adapter = TrackinizerAdapter(Trackinizer.Config().make())
+    with pytest.raises(RuntimeError, match="bound graph target"):
+        adapter.identity()
+
+
+def test_build_trackinizer_adapter_binds_the_target() -> None:
+    target = TrackinizerGraph.Config()
+    target.name = "g"
+    adapter = build_trackinizer_adapter(Trackinizer.Config().make(), target.make())
+    assert adapter.target is not None
+    assert adapter.target.name == "g"
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Category: retrieval
 
-Topic: `web_knowledge_access`  
+Topic: `web_knowledge_access`
 Category: `retrieval`
 
 ## Capability

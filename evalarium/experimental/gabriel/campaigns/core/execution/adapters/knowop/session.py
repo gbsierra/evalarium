@@ -245,7 +245,15 @@ def validate_knowop_connection(
 
 
 def run_command(spec: KnowOpRunSpec) -> list[str]:
-    """Build the documented ``knowop run --headless`` argv for ``spec``."""
+    """Build the documented ``knowop run --headless`` argv for ``spec``.
+
+    Args:
+      spec: The launch.
+
+    Returns:
+      command: The KnowOp argv.
+
+    """
     command = [str(spec.knowop), *_profile(spec), "run", "--headless"]
     if spec.session_name:
         command.extend(("--name", spec.session_name))
@@ -275,17 +283,16 @@ def stop_command(spec: KnowOpRunSpec, session_id: str) -> list[str]:
     return [str(spec.knowop), *_profile(spec), "run", "--stop", session_id]
 
 
-def _profile(spec: KnowOpRunSpec, *, needed: str = "") -> tuple[str, ...]:
-    """Return ``--profile NAME``, required when ``needed`` names a purpose."""
-    if spec.profile:
-        return ("--profile", spec.profile)
-    if needed:
-        raise ValueError(f"KnowOp profile is required for {needed}")
-    return ()
-
-
 def session_id(output: str) -> str | None:
-    """Return the first session UUID KnowOp printed, if any."""
+    """Return the first session UUID KnowOp printed, if any.
+
+    Args:
+      output: Combined KnowOp stdout and stderr.
+
+    Returns:
+      session: The first UUID, or ``None`` when none was printed.
+
+    """
     found = re.search(
         r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}"
         r"-[0-9a-fA-F]{12}\b",
@@ -294,41 +301,23 @@ def session_id(output: str) -> str | None:
     return None if found is None else found.group(0)
 
 
-def _host_online(output: str, host: str) -> bool:
-    """Return whether KnowOp's status lists ``host`` online."""
-    return (
-        re.search(
-            rf"^host:\s+{re.escape(host)}\s+online(?:,|\s|$)",
-            output,
-            re.MULTILINE,
-        )
-        is not None
-    )
-
-
-def _run(
-    spec: KnowOpRunSpec,
-    command: list[str],
-    *,
-    timeout: float | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run one KnowOp command in the spec's folder and launcher environment."""
-    return subprocess.run(  # noqa: S603 -- The argv is the KnowOp CLI's own.
-        command,
-        cwd=spec.cwd,
-        env=dict(os.environ if spec.environment is None else spec.environment),
-        capture_output=True,
-        text=True,
-        timeout=spec.timeout_seconds if timeout is None else timeout,
-        check=False,
-    )
-
-
 def launch_once(
     spec: KnowOpRunSpec,
     command: list[str],
 ) -> subprocess.CompletedProcess[str]:
-    """Run ``knowop run`` once, reporting a timeout as a launch timeout."""
+    """Run ``knowop run`` once, reporting a timeout as a launch timeout.
+
+    Args:
+      spec: The launch.
+      command: The ``knowop run`` argv.
+
+    Returns:
+      completed: The KnowOp process result.
+
+    Raises:
+      KnowOpExecutionTimeout: If the launch exceeds ``spec.timeout_seconds``.
+
+    """
     try:
         return _run(spec, command)
     except subprocess.TimeoutExpired as error:
@@ -337,26 +326,23 @@ def launch_once(
         ) from error
 
 
-def _knowop_time_limit(value: str) -> str:
-    """Write campaign seconds as KnowOp's ``minutes:seconds``; pass other text on."""
-    text = value.strip()
-    try:
-        seconds = float(text)
-    except ValueError:
-        return text
-    if not seconds.is_integer() or seconds <= 0:
-        raise ValueError(f"KnowOp time limit must be positive whole seconds: {value!r}")
-    minutes, remainder = divmod(int(seconds), 60)
-    return f"{minutes}:{remainder:02d}"
-
-
 def download_session(
     spec: KnowOpRunSpec,
     *,
     session_id: str,
     destination: Path,
 ) -> Path | None:
-    """Preserve the native session journal before a timed-out wait is stopped."""
+    """Preserve the native session journal before a timed-out wait is stopped.
+
+    Args:
+      spec: The launch.
+      session_id: The KnowOp session UUID.
+      destination: Where to write the downloaded journal.
+
+    Returns:
+      path: ``destination`` when the journal was written, otherwise ``None``.
+
+    """
     if not spec.profile:
         return None
     command = [
@@ -416,3 +402,55 @@ __all__ = [
     "KnowOpRunSpec",
     "validate_knowop_connection",
 ]
+
+
+def _profile(spec: KnowOpRunSpec, *, needed: str = "") -> tuple[str, ...]:
+    """Return ``--profile NAME``, required when ``needed`` names a purpose."""
+    if spec.profile:
+        return ("--profile", spec.profile)
+    if needed:
+        raise ValueError(f"KnowOp profile is required for {needed}")
+    return ()
+
+
+def _host_online(output: str, host: str) -> bool:
+    """Return whether KnowOp's status lists ``host`` online."""
+    return (
+        re.search(
+            rf"^host:\s+{re.escape(host)}\s+online(?:,|\s|$)",
+            output,
+            re.MULTILINE,
+        )
+        is not None
+    )
+
+
+def _run(
+    spec: KnowOpRunSpec,
+    command: list[str],
+    *,
+    timeout: float | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run one KnowOp command in the spec's folder and launcher environment."""
+    return subprocess.run(  # noqa: S603 -- The argv is the KnowOp CLI's own.
+        command,
+        cwd=spec.cwd,
+        env=dict(os.environ if spec.environment is None else spec.environment),
+        capture_output=True,
+        text=True,
+        timeout=spec.timeout_seconds if timeout is None else timeout,
+        check=False,
+    )
+
+
+def _knowop_time_limit(value: str) -> str:
+    """Write campaign seconds as KnowOp's ``minutes:seconds``; pass other text on."""
+    text = value.strip()
+    try:
+        seconds = float(text)
+    except ValueError:
+        return text
+    if not seconds.is_integer() or seconds <= 0:
+        raise ValueError(f"KnowOp time limit must be positive whole seconds: {value!r}")
+    minutes, remainder = divmod(int(seconds), 60)
+    return f"{minutes}:{remainder:02d}"

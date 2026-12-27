@@ -6,7 +6,7 @@ overrides with ``configgle.apply_overrides``, runs it, and writes a
 
 Examples:
   python -m evalarium.experimental.gabriel.evals.core.execution \
-      evalarium.experimental.gabriel.evals.catalog.systemone_aircopbench.experiments.systemone \
+      evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments.wcxb \
       --override runtime.budget.max_cost_usd=2.0 --output-dir /opt/scratch/runs/pilot-out
 
 """
@@ -164,9 +164,12 @@ def stamp_run_identity(config: Evaluation.Config, factory_path: str) -> None:
     if not config.name.strip():
         config.name = derive_evaluation_name(factory_path)
     if not config.doc.strip():
-        function = getattr(importlib.import_module(module_name), function_name)
-        docstring = inspect.getdoc(function) or ""
-        if docstring:
+        function = cast(
+            object,
+            getattr(importlib.import_module(module_name), function_name),
+        )
+        docstring = inspect.getdoc(function) if callable(function) else None
+        if docstring is not None and docstring:
             config.doc = docstring
 
 

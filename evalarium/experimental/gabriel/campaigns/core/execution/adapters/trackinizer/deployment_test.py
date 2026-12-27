@@ -479,6 +479,25 @@ def test_an_unauthenticated_target_needs_no_profile() -> None:
     _deployment(_target(auth_mode="no-auth"), _Probe()).configure_profile()
 
 
+def test_deployment_setters_update_the_bound_settings() -> None:
+    deployment = LocalTrackinizerDeployment(TrackinizerDeployment.Config().make())
+    deployment.url = "http://127.0.0.1:9"
+    deployment.start_server = True
+    deployment.isolate_datadir_per_run = True
+
+    assert deployment.url == "http://127.0.0.1:9"
+    assert deployment.start_server
+    assert deployment.isolate_datadir_per_run
+
+
+def test_unbound_deployment_requires_a_target_and_probe(tmp_path: Path) -> None:
+    deployment = LocalTrackinizerDeployment(TrackinizerDeployment.Config().make())
+    with pytest.raises(RuntimeError, match="bound graph target"):
+        deployment.database_args_for_run(tmp_path)
+    with pytest.raises(RuntimeError, match="bound readiness probe"):
+        deployment._require_probe()
+
+
 if __name__ == "__main__":
     from evalarium.lib.testing.runner import test_main
 

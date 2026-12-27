@@ -29,11 +29,13 @@ def list_campaign_input_recipe_files(manifest: Path | None) -> tuple[Path, ...]:
         document = json_loads(manifest.read_bytes())
     except (OSError, ValueError):
         return (manifest,)
-    inputs = document.get("inputs", []) if isinstance(document, dict) else []
-    if isinstance(inputs, dict):
-        entries = inputs.values()
-    elif isinstance(inputs, list):
-        entries = inputs
+    if not isinstance(document, dict):
+        return (manifest,)
+    raw_inputs = document.get("inputs", [])
+    if isinstance(raw_inputs, dict):
+        entries: tuple[object, ...] = tuple(raw_inputs.values())
+    elif isinstance(raw_inputs, list):
+        entries = tuple(raw_inputs)
     else:
         return (manifest,)
     for entry in entries:

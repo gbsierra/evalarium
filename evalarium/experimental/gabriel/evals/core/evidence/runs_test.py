@@ -67,3 +67,9 @@ def test_execution_rejects_empty_identity_and_nonpositive_repetition() -> None:
         )
     with pytest.raises(ValueError, match="unsupported evaluation run schema"):
         EvaluationRun.from_dict({"schema": "wrong"})
+
+
+if __name__ == "__main__":
+    from evalarium.lib.testing.runner import test_main
+
+    test_main(__file__)

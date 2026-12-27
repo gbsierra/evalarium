@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import json
 
@@ -18,6 +18,7 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.prepare import (
 from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     BenchmarkCase,
     ProvenanceEntry,
+    ResolvedBenchmark,
 )
 
 
@@ -116,6 +117,23 @@ def test_panels_for_benchmark_run_keeps_the_named_panels(tmp_path: Path) -> None
     assert [
         panel.identity for panel in panels_for_benchmark_run(definition, ("c/p",))
     ] == ["c/p"]
+
+
+def test_an_empty_panel_selection_is_refused() -> None:
+    class _EmptyTopic:
+        panels: tuple[()] = ()
+
+    with pytest.raises(ValueError, match="contains no panels"):
+        panels_for_benchmark_run(cast(ResolvedBenchmark, _EmptyTopic()))
+
+
+def test_cases_for_benchmark_run_defaults_to_every_case() -> None:
+    cases = (
+        BenchmarkCase(case_id="a", panel="c/p"),
+        BenchmarkCase(case_id="b", panel="c/p"),
+    )
+
+    assert cases_for_benchmark_run(cases, ()) == cases
 
 
 def test_an_unknown_panel_is_refused(tmp_path: Path) -> None:

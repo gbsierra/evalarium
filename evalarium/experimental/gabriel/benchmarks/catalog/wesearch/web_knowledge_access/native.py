@@ -3,12 +3,14 @@
 The executor calls current ``wesearch.fetch.html_to_text.html_to_text``.
 It does not launch Sagent or KnowOp.
 """
-# pyright: reportAny=false, reportExplicitAny=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownVariableType=false
+# pyright: reportAny=false, reportExplicitAny=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportMissingImports=false
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
+
+import importlib
 
 from configgle import Fig
 
@@ -87,7 +89,10 @@ class WebMainBenchExecutor:
                 provenance={"panel": panel.identity},
             )
         inputs = find_asset(
-            "web_knowledge_access", "artifacts", "webmainbench", "inputs.jsonl"
+            "web_knowledge_access",
+            "artifacts",
+            "webmainbench",
+            "inputs.jsonl",
         )
         gold = find_asset(
             "web_knowledge_access",
@@ -115,7 +120,7 @@ class WebMainBenchExecutor:
             )
         try:
             require_memory_headroom(
-                needed_bytes=min(inputs.stat().st_size, 64 * 1024 * 1024)
+                needed_bytes=min(inputs.stat().st_size, 64 * 1024 * 1024),
             )
             rows = _extract_cases(inputs, gold, cases, extractor=self.extractor)
         except ImportError as error:
@@ -170,14 +175,20 @@ class WebMainBenchEvaluator:
 
         """
         report = execution.output if isinstance(execution.output, Mapping) else {}
-        rows = report.get("cases", ()) if isinstance(report, Mapping) else ()
+        rows_value = report.get("cases", ())
+        if isinstance(rows_value, list):
+            rows: list[object] | tuple[object, ...] = cast(list[object], rows_value)
+        elif isinstance(rows_value, tuple):
+            rows = cast(tuple[object, ...], rows_value)
+        else:
+            rows = ()
         by_id = {
             str(row.get("case_id")): row
             for row in rows
             if isinstance(row, Mapping) and row.get("case_id") is not None
         }
         benchmark = str(
-            panel.metadata.get("benchmark", "wesearch-web-knowledge-access")
+            panel.metadata.get("benchmark", "wesearch-web-knowledge-access"),
         )
         results: list[CaseEvaluationResult] = []
         for case in cases:
@@ -197,9 +208,13 @@ class WebMainBenchEvaluator:
                     ),
                 )
                 continue
+            raw_metrics = row.get("metrics")
+            metric_items = (
+                raw_metrics.items() if isinstance(raw_metrics, Mapping) else ()
+            )
             metrics = {
-                key: float(value)
-                for key, value in dict(row.get("metrics") or {}).items()
+                str(key): float(value)
+                for key, value in metric_items
                 if isinstance(value, (int, float)) and not isinstance(value, bool)
             }
             results.append(
@@ -224,7 +239,7 @@ def _extract_cases(
     *,
     extractor: str,
 ) -> list[dict[str, Any]]:
-    from wesearch.fetch.html_to_text import html_to_text  # noqa: PLC0415 -- WeSearch is resolved onto the path at run time.
+    html_to_text = importlib.import_module("wesearch.fetch.html_to_text").html_to_text
 
     wanted = {case.case_id for case in cases}
     gold = {

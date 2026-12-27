@@ -1,6 +1,6 @@
 # Topic: web knowledge access
 
-Repo: `wesearch`  
+Repo: `wesearch`
 Topic: `web_knowledge_access`
 
 ## Research question

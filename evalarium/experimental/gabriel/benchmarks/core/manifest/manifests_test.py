@@ -139,6 +139,17 @@ def test_a_shared_case_manifest_is_checked_once(
     assert loaded == [(tmp_path / "cases.json").resolve()]
 
 
+def test_a_provenance_json_registry_is_preferred(tmp_path: Path) -> None:
+    _cases(tmp_path / "cases.json", refs=["a"], source_refs=[])
+    _write(
+        tmp_path / "provenance.json",
+        {"entries": [{"id": "a", "kind": "k", "name": "n"}]},
+    )
+    panels = (PanelDefinition(name="p", objective="o", case_manifests=("cases.json",)),)
+
+    validate_case_lineage(tmp_path / "b.json", _benchmark(*panels))
+
+
 if __name__ == "__main__":
     from evalarium.lib.testing.runner import test_main
 

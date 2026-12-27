@@ -25,7 +25,17 @@ def write_json(
     *,
     target: object = object,
 ) -> Path:
-    """Write a Treekle-serializable value as stable, indented JSON."""
+    """Write a Treekle-serializable value as stable, indented JSON.
+
+    Args:
+      destination: The JSON file to write.
+      payload: The value to serialize.
+      target: The Treekle target type used while dumping.
+
+    Returns:
+      path: The resolved destination that was written.
+
+    """
     path = destination.expanduser().resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(

@@ -15,15 +15,15 @@ from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
 from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
     BenchmarkRunExecutor,
 )
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ExecutionResult,
+)
 from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
     checkout_revision,
 )
 from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
     prepare_run,
     render_evaluation_prompt,
-)
-from evalarium.experimental.gabriel.evals.core.execution.results import (
-    ExecutionResult,
 )
 from evalarium.experimental.gabriel.evals.core.execution.trackinizer_phases import (
     run_trackinizer_phases,
@@ -216,7 +216,7 @@ def _finalize_receipt(
         else prepared_run.skill_sources
     )
     skill_digests = (
-        {str(key): str(value) for key, value in raw_digests.items()}
+        dict(raw_digests)
         if isinstance(raw_digests, dict)
         else prepared_run.skill_digests
     )
@@ -250,7 +250,8 @@ def _finalize_receipt(
 
 
 def _execute_session(
-    evaluation: Evaluation, prepared_run: PreparedRun
+    evaluation: Evaluation,
+    prepared_run: PreparedRun,
 ) -> ExecutionResult:
     """Run the injected Sagent backend."""
     executor = evaluation.executor

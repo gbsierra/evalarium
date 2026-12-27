@@ -23,4 +23,4 @@ def normalize_execution_result(value: ExecutionResult | RunReceipt) -> Execution
     return value
 
 
-__all__ = ["ExecutionResult", "normalize_execution_result"]
+__all__ = ["normalize_execution_result"]

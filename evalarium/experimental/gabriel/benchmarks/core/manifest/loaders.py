@@ -120,7 +120,8 @@ def _prepare_panel(
     if not isinstance(value, dict):
         raise TypeError("benchmark panel must be a mapping")
     panel = _without_schema(value)
-    if category and not panel.get("category"):
+    category_value = panel.get("category")
+    if category and (category_value is None or category_value == ""):
         panel["category"] = category
     panel_name = str(panel.get("name", ""))
     panel["cases"] = [
@@ -136,7 +137,8 @@ def _prepare_case(value: PlainTree, panel: str) -> dict[str, PlainTree]:
     if not isinstance(value, dict):
         raise TypeError("benchmark case must be a mapping or a case id")
     case = _without_schema(value)
-    if not case.get("panel"):
+    panel_value = case.get("panel")
+    if panel_value is None or panel_value == "":
         case["panel"] = panel
     return case
 
@@ -172,10 +174,14 @@ def _without_schema(data: Manifest) -> dict[str, PlainTree]:
 def _mapping_list(value: PlainTree) -> tuple[dict[str, PlainTree], ...]:
     if value in ((), [], None):
         return ()
-    if not isinstance(value, list | tuple):
-        raise TypeError("manifest list fields must be lists")
+    sequence: list[PlainTree] = []
+    match value:
+        case list() | tuple():
+            sequence.extend(value)
+        case _:
+            raise TypeError("manifest list fields must be lists")
     items: list[dict[str, PlainTree]] = []
-    for item in value:
+    for item in sequence:
         if not isinstance(item, dict):
             raise TypeError("manifest list entries must be mappings")
         items.append(item)
@@ -185,9 +191,13 @@ def _mapping_list(value: PlainTree) -> tuple[dict[str, PlainTree], ...]:
 def _case_list(value: PlainTree) -> tuple[PlainTree, ...]:
     if value in ((), [], None):
         return ()
-    if not isinstance(value, list | tuple):
-        raise TypeError("panel cases must be a list")
-    return tuple(value)
+    cases: list[PlainTree] = []
+    match value:
+        case list() | tuple():
+            cases.extend(value)
+        case _:
+            raise TypeError("panel cases must be a list")
+    return tuple(cases)
 
 
 __all__ = [

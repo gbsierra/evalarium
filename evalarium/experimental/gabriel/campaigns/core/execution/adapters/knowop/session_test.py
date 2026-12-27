@@ -14,7 +14,7 @@ import time
 import pytest
 
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop import (
-    session as knowop,
+    session,
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.run import (
     run_knowop,
@@ -429,7 +429,8 @@ def test_a_timed_out_wait_keeps_the_journal_and_stops_the_session(
     ]
     timeouts = [kwargs["timeout"] for kwargs in fake.kwargs]
     assert timeouts[0] == 1.0
-    assert isinstance(timeouts[1], float) and 0 < timeouts[1] <= 1.0
+    assert isinstance(timeouts[1], float)
+    assert 0 < timeouts[1] <= 1.0
     assert timeouts[2:] == [30, 30]
     assert (tmp_path / "knowop.log").read_text() == f"{_ID}\n\nstopped\n"
 
@@ -455,7 +456,7 @@ def test_a_journal_needs_a_profile(tmp_path: Path) -> None:
     spec = _spec(tmp_path)
 
     assert (
-        knowop.download_session(spec, session_id=_ID, destination=tmp_path / "j")
+        session.download_session(spec, session_id=_ID, destination=tmp_path / "j")
         is None
     )
 

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 import json
 import re
 
-from treekle import json_loads
+from treekle import PlainTree, json_loads
 
 from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.scorers import (
     normalized_char_similarity,
@@ -15,8 +15,20 @@ from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.scorers i
 )
 
 
-def parse_answer_json(raw_text: str) -> dict[str, Any] | None:
-    """Extract a JSON answer object from plain or fenced model output."""
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+def parse_answer_json(raw_text: str) -> Mapping[str, PlainTree] | None:
+    """Extract a JSON answer object from plain or fenced model output.
+
+    Args:
+      raw_text: Model output that may contain a JSON object.
+
+    Returns:
+      payload: The decoded object, or ``None`` when no object is present.
+
+    """
     text = raw_text.strip()
     fenced = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```").search(text)
     if fenced:
@@ -37,8 +49,18 @@ def score_page(
     gold_title: str,
     gold_content: str,
     raw_output: str,
-) -> dict[str, Any]:
-    """Score one Sagent page report against WCXB gold title and main content."""
+) -> dict[str, float | bool]:
+    """Score one Sagent page report against WCXB gold title and main content.
+
+    Args:
+      gold_title: The gold page title.
+      gold_content: The gold main content.
+      raw_output: The Sagent page report.
+
+    Returns:
+      scores: Token, character, title, and answer-status metrics.
+
+    """
     parsed = parse_answer_json(raw_output)
     predicted_title = ""
     predicted_content = ""
@@ -76,7 +98,15 @@ def score_page(
 
 
 def is_placeholder_content(text: str) -> bool:
-    """Return whether reported main content is a stand-in rather than page text."""
+    """Return whether reported main content is a stand-in rather than page text.
+
+    Args:
+      text: The reported main content.
+
+    Returns:
+      placeholder: Whether the text is a known stand-in.
+
+    """
     lowered = text.strip().lower()
     if not lowered:
         return False

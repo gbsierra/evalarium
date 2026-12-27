@@ -1,6 +1,6 @@
 # Topic: agentic research
 
-Repo: `wesearch`  
+Repo: `wesearch`
 Topic: `agentic_research`
 
 ## Research question

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import json
 
-from configgle import Fig, InlineConfig
+from configgle import Fig
 from treekle import PlainTree, json_loads
 
 import pytest
@@ -13,6 +13,9 @@ from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Ca
 from evalarium.experimental.gabriel.evals.core.definition.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.evals.core.execution import launch
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ExecutionResult,
+)
 from evalarium.experimental.gabriel.evals.core.execution.launch import (
     evaluation_from_factory,
     main,
@@ -21,9 +24,6 @@ from evalarium.experimental.gabriel.evals.core.execution.launch import (
 from evalarium.experimental.gabriel.evals.core.execution.local_apply import (
     apply_local_machine_paths,
     apply_local_runtime,
-)
-from evalarium.experimental.gabriel.evals.core.execution.results import (
-    ExecutionResult,
 )
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
@@ -99,17 +99,6 @@ def hosted_evaluation() -> Evaluation.Config:
     runtime.knowop = knowop
     config.runtime = runtime
     return config
-
-
-def unmanaged_runtime() -> Evaluation.Config:
-    """Return an evaluation whose runtime is not a ``EvaluationRuntime.Config``."""
-    config = evaluation()
-    config.runtime = InlineConfig(_binding)
-    return config
-
-
-def _binding() -> EvaluationRuntime:
-    return EvaluationRuntime.Config().make()
 
 
 def not_an_evaluation() -> KnowOpSession.Config:
@@ -245,18 +234,6 @@ def test_a_filled_host_is_kept_over_the_local_host(tmp_path: Path) -> None:
     assert made.runtime.knowop.host == "preset"
 
 
-def test_local_runtime_values_skip_an_unmanaged_runtime(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    local = tmp_path / "runtime.local.json"
-    local.write_text(json.dumps({"knowop": {"host": "h"}}), encoding="utf-8")
-
-    main([f"{_HERE}.unmanaged_runtime", "--local-runtime", str(local), "--print-only"])
-
-    assert "'h'" not in capsys.readouterr().out
-
-
 def test_the_cli_diffs_two_factories(capsys: pytest.CaptureFixture[str]) -> None:
     assert (
         main([f"{_HERE}.evaluation", "--diff-with", f"{_HERE}.other_evaluation"]) == 0
@@ -330,7 +307,7 @@ def test_the_cli_prints_a_catalog_factory_with_overrides(
 ) -> None:
     factory = (
         "evalarium.experimental.gabriel.evals.catalog."
-        "systemone_aircopbench.experiments.baseline"
+        "wesearch_example.experiments.webmainbench"
     )
     status = main(
         [
@@ -343,7 +320,7 @@ def test_the_cli_prints_a_catalog_factory_with_overrides(
 
     printed = capsys.readouterr().out
     assert status == 0
-    assert "systemone_aircopbench.baseline" in printed
+    assert "wesearch_example.webmainbench" in printed
     assert "2.5" in printed
 
 

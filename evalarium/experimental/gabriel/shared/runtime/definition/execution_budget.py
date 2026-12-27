@@ -58,11 +58,13 @@ class ExecutionBudget:
     class Config(Fig["ExecutionBudget"]):
         max_duration_seconds: float | str | None = None
         """Maximum wall-clock duration in seconds (also accepts '8m', '1:30')."""
+
         max_cost_usd: float | None = None
         """Maximum Sagent spend in USD; None means unbounded."""
 
         time_limit: float | str | None = None
         """Requested KnowOp session limit; None uses ``max_duration_seconds``."""
+
         timeout_seconds: float | str | None = None
         """How long the launcher waits for completion; None uses the session limit."""
 

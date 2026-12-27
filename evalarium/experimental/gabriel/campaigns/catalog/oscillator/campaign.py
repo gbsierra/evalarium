@@ -1,7 +1,5 @@
 """Reusable Oscillator campaign definition built with Configgle."""
 
-# house-ignore[returns-section] -- Campaign factory returns a declarative Configgle object.
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -11,7 +9,9 @@ from evalarium.experimental.gabriel.campaigns.core.definition import Campaign
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 
 
-_CAMPAIGN_DIR: Final[Path] = Path(__file__).resolve().parent
+_CWD: Final[Path] = Path(__file__).resolve().parent
+
+_CAMPAIGN_DIR: Final[Path] = _CWD
 
 
 def oscillator() -> Campaign.Config:

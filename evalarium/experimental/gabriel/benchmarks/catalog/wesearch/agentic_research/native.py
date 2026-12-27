@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import json
 
@@ -122,7 +122,13 @@ class WcxbEvaluator:
 
         """
         report = execution.output if isinstance(execution.output, Mapping) else {}
-        rows = report.get("cases", ()) if isinstance(report, Mapping) else ()
+        rows_value = report.get("cases", ())
+        if isinstance(rows_value, list):
+            rows: list[object] | tuple[object, ...] = cast(list[object], rows_value)
+        elif isinstance(rows_value, tuple):
+            rows = cast(tuple[object, ...], rows_value)
+        else:
+            rows = ()
         by_id = {
             str(row.get("case_id") or row.get("query_id")): row
             for row in rows
@@ -265,14 +271,18 @@ def _score_cases(
                     "main_content": episode.get("main_content"),
                 },
             )
-        row = score_page(
+        metrics = score_page(
             gold_title=gold["title"],
             gold_content=gold["main_content"],
             raw_output=raw_output,
         )
-        row["case_id"] = case.case_id
-        row["missing_metadata"] = "status" not in episode and "title" not in episode
-        scored.append(row)
+        scored.append(
+            {
+                **metrics,
+                "case_id": case.case_id,
+                "missing_metadata": "status" not in episode and "title" not in episode,
+            },
+        )
     return scored
 
 

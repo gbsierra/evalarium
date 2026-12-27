@@ -45,6 +45,17 @@ def test_render_prompts_keeps_the_separator_between_prompts(tmp_path: Path) -> N
     assert sources == (first, second)
 
 
+def test_render_prompts_skips_missing_prompts_and_files(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.md"
+    present = tmp_path / "present.md"
+    present.write_text("present")
+    config = Prompt.Config()
+    config.blocks["missing"] = missing
+    config.blocks["present"] = present
+
+    assert render_prompts(None, config.make()) == ("present", (present,))
+
+
 if __name__ == "__main__":
     from evalarium.lib.testing.runner import test_main
 

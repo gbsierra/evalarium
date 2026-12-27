@@ -86,22 +86,22 @@ class ManifestCaseProvider:  # pragma: no cover -- manifest-backed provider boun
                         f"case source {source.path} for {panel.identity} declares "
                         f"{source.expected_count} cases but materialized {len(ids)}",
                     )
-                for case_id in ids:
-                    result.append(
-                        BenchmarkCase(
-                            case_id=case_id,
-                            panel=panel.identity,
-                            split=source.split,
-                            input_ref=f"{source.path}#{case_id}",
-                            metadata={
-                                "case_manifest": str(manifest_path),
-                                "source": source.path,
-                                "selector": source.selector,
-                                "source_metadata": dict(source.metadata),
-                            },
-                            provenance_refs=source.provenance_refs,
-                        ),
+                result.extend(
+                    BenchmarkCase(
+                        case_id=case_id,
+                        panel=panel.identity,
+                        split=source.split,
+                        input_ref=f"{source.path}#{case_id}",
+                        metadata={
+                            "case_manifest": str(manifest_path),
+                            "source": source.path,
+                            "selector": source.selector,
+                            "source_metadata": dict(source.metadata),
+                        },
+                        provenance_refs=source.provenance_refs,
                     )
+                    for case_id in ids
+                )
         return tuple(result)
 
     def _resolve_source(

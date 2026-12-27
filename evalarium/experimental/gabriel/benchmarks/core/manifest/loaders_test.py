@@ -14,6 +14,8 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     SubstrateReference,
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
+    _prepare_category,
+    _prepare_panel,
     load_benchmark,
     load_case_manifest,
     load_provenance_manifest,
@@ -181,6 +183,130 @@ def test_load_case_manifest_reads_its_sources(tmp_path: Path) -> None:
         CaseSource(path="p", id_field="id", split="dev", expected_count=2),
     )
     assert (manifest.granularity, manifest.provenance_refs) == ("row", ("x",))
+
+
+def test_load_benchmark_accepts_string_case_ids(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "topic.json",
+        {
+            "name": "b",
+            "objective": "o",
+            "categories": [
+                {
+                    "name": "c",
+                    "objective": "o",
+                    "panels": [
+                        {
+                            "name": "p",
+                            "objective": "o",
+                            "cases": ["a", {"case_id": "b"}],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    panel = load_benchmark(path).panels[0]
+    assert [case.case_id for case in panel.cases] == ["a", "b"]
+    assert panel.cases[0].panel == "p"
+
+
+def test_load_benchmark_rejects_malformed_manifest_shapes(tmp_path: Path) -> None:
+    root = tmp_path / "root.json"
+    root.write_text("[]", encoding="utf-8")
+    with pytest.raises(TypeError, match="mapping"):
+        load_benchmark(root)
+
+    with pytest.raises(TypeError, match="category must be a mapping"):
+        _prepare_category("c", tmp_path / "topic.json")
+    with pytest.raises(TypeError, match="panel must be a mapping"):
+        _prepare_panel("p", "c", tmp_path / "topic.json")
+
+    case = _write(
+        tmp_path / "case.json",
+        {
+            "name": "b",
+            "objective": "o",
+            "categories": [
+                {
+                    "name": "c",
+                    "objective": "o",
+                    "panels": [{"name": "p", "objective": "o", "cases": [1]}],
+                },
+            ],
+        },
+    )
+    with pytest.raises(TypeError, match="case must be a mapping"):
+        load_benchmark(case)
+
+    lists = _write(
+        tmp_path / "lists.json",
+        {"name": "b", "objective": "o", "categories": "c"},
+    )
+    with pytest.raises(TypeError, match="list fields must be lists"):
+        load_benchmark(lists)
+
+    entries = _write(
+        tmp_path / "entries.json",
+        {
+            "name": "b",
+            "objective": "o",
+            "categories": [{"name": "c", "objective": "o", "panels": [1]}],
+        },
+    )
+    with pytest.raises(TypeError, match="list entries must be mappings"):
+        load_benchmark(entries)
+
+    cases = _write(
+        tmp_path / "cases-shape.json",
+        {
+            "name": "b",
+            "objective": "o",
+            "categories": [
+                {
+                    "name": "c",
+                    "objective": "o",
+                    "panels": [{"name": "p", "objective": "o", "cases": "a"}],
+                },
+            ],
+        },
+    )
+    with pytest.raises(TypeError, match="panel cases must be a list"):
+        load_benchmark(cases)
+
+
+def test_load_benchmark_validates_optional_facts(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "topic.json",
+        {
+            "name": "b",
+            "objective": "o",
+            "scorer": {"owner": "o", "name": "n", "revision": "r"},
+            "suites": [{"name": "s", "tier": "smoke"}],
+            "categories": [
+                {
+                    "name": "c",
+                    "objective": "o",
+                    "panels": [
+                        {
+                            "name": "p",
+                            "objective": "o",
+                            "recipe": {"name": "r", "output": "out"},
+                            "cases": [{"case_id": "a"}],
+                            "substrates": [{"owner": "o", "name": "n"}],
+                        },
+                    ],
+                },
+            ],
+            "provenance": [{"id": "a", "kind": "k", "name": "n"}],
+        },
+    )
+
+    benchmark = load_benchmark(path)
+    assert benchmark.scorer is not None
+    assert benchmark.suites[0].name == "s"
+    assert benchmark.panels[0].recipe is not None
 
 
 def test_load_provenance_manifest_reads_facts_entries(tmp_path: Path) -> None:

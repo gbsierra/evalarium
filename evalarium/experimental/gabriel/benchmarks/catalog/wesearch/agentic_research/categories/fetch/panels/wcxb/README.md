@@ -1,7 +1,7 @@
 # Panel: wcxb
 
-Topic: `agentic_research`  
-Category: `fetch`  
+Topic: `agentic_research`
+Category: `fetch`
 Panel: `wcxb`
 
 ## Measurement surface

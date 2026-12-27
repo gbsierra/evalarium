@@ -76,7 +76,7 @@ def test_phases_run_without_an_evidence_dir() -> None:
     adapter = Adapter()
 
     assert run_trackinizer_phases(adapter, ("preflight",)) == {
-        "preflight": {"ok": True}
+        "preflight": {"ok": True},
     }
     assert adapter.calls == [("preflight", None)]
 

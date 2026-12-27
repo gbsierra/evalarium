@@ -16,9 +16,11 @@ from typing import TYPE_CHECKING, Final
 import os
 import shutil
 
-import httpx
-
 from evalarium.experimental.gabriel.shared.lib.files import sha256
+from evalarium.experimental.gabriel.shared.lib.http import (
+    HttpDownloadError,
+    stream_file,
+)
 from evalarium.experimental.gabriel.skills.core.native import (
     NativeSkill,
     required_native_skills,
@@ -26,11 +28,14 @@ from evalarium.experimental.gabriel.skills.core.native import (
 from evalarium.lib.userdirs import cache_dir
 
 
+_THIS: Final[Path] = Path(__file__).resolve()
+_CWD: Final[Path] = _THIS.parent
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-_CATALOG_ROOT: Final[Path] = Path(__file__).resolve().parents[1] / "catalog"
+_CATALOG_ROOT: Final[Path] = _CWD.parent / "catalog"
 
 
 class SkillDownloadError(RuntimeError):
@@ -63,15 +68,31 @@ def provide_session_skills(
     Skills are written to ``output_dir/.sagent/skills``. A remote session whose
     host-side cwd is visible here also receives that folder, because Sagent
     loads ``.sagent/skills`` from the directory it started in.
+
+    Args:
+      output_dir: The evaluation run directory that owns the session skills.
+      native_skills: Native skill names this evaluation declared.
+      campaign_skill_paths: Campaign ``SKILL.md`` files to install.
+      remote_cwd: Host-side Sagent cwd when that directory is visible here.
+      repositories: Local checkouts keyed by native skill owner.
+
+    Returns:
+      provided: The installed skill folder, sources, and digests.
+
+    Raises:
+      SkillProvisionError: If a required skill or remote cwd is missing.
+      SkillDownloadError: If a native skill cannot be cached outside the
+        checkout.
+
     """
     skills_dir = output_dir / ".sagent" / "skills"
     if skills_dir.exists():
         shutil.rmtree(skills_dir)
-    skills_dir.mkdir(parents=True, exist_ok=True)
+    skills_dir.mkdir(parents=True)
 
     if not _CATALOG_ROOT.is_dir():
         raise SkillProvisionError(
-            f"Evalarium catalog skills are missing: {_CATALOG_ROOT}"
+            f"Evalarium catalog skills are missing: {_CATALOG_ROOT}",
         )
     sources = [
         _copy_skill(source, skills_dir / source.name / "SKILL.md")
@@ -79,21 +100,14 @@ def provide_session_skills(
         if source.is_dir() and (source / "SKILL.md").is_file()
     ]
 
-    cache_base = os.environ.get("REKURSIV_DATA_DIR", "")
+    cache_base = os.environ.get("REKURSIV_DATA_DIR")
     cache_root = (
         Path(cache_base).expanduser()
-        if cache_base
+        if cache_base is not None and cache_base
         else cache_dir() / "rekursiv-ai" / "evalarium"
     )
     skills_root = (cache_root / "skills").resolve()
-    repo = next(
-        (
-            parent
-            for parent in Path(__file__).resolve().parents
-            if (parent / "pyproject.toml").is_file() and (parent / ".git").exists()
-        ),
-        None,
-    )
+    repo = _evalarium_root()
     if repo is not None:
         try:
             skills_root.relative_to(repo)
@@ -101,7 +115,7 @@ def provide_session_skills(
             pass
         else:
             raise SkillDownloadError(
-                "downloaded native skills must stay outside the Evalarium checkout",
+                "downloaded native skills must stay outside the Evalarium checkout",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
 
     checkouts = dict(repositories or {})
@@ -132,7 +146,7 @@ def provide_session_skills(
         remote_root = Path(remote_cwd)
         if not remote_root.is_dir():
             raise SkillProvisionError(
-                "remote Sagent cwd is not visible here, so native skills cannot be "
+                "remote Sagent cwd is not visible here, so native skills cannot be "  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
                 f"installed: {remote_root}",
             )
         destination = remote_root / ".sagent" / "skills"
@@ -171,21 +185,17 @@ def _copy_skill(source: Path, destination: Path) -> Path:
 
 
 def _download_file(url: str, destination: Path) -> None:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    partial = destination.with_name(destination.name + ".part")
     try:
-        with (
-            httpx.Client(follow_redirects=True, timeout=60.0) as client,
-            client.stream("GET", url) as response,
-            partial.open("wb") as handle,
-        ):
-            response.raise_for_status()
-            for chunk in response.iter_bytes():
-                handle.write(chunk)
-        partial.replace(destination)
-    except (httpx.HTTPError, OSError) as error:
-        partial.unlink(missing_ok=True)
-        raise SkillDownloadError(f"download failed for {url}: {error}") from error
+        stream_file(url, destination, timeout=60.0)
+    except HttpDownloadError as error:
+        raise SkillDownloadError(str(error)) from error
+
+
+def _evalarium_root() -> Path | None:
+    for parent in _THIS.parents:
+        if (parent / "pyproject.toml").is_file() and (parent / "evalarium").is_dir():
+            return parent
+    return None
 
 
 __all__ = [

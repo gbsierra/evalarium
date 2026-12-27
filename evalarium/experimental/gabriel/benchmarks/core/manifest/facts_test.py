@@ -473,6 +473,20 @@ def test_every_suite_tier_is_accepted(tier: str) -> None:
     assert SuiteDefinition(name="s", tier=tier).tier == tier
 
 
+def test_a_panel_case_must_name_its_owning_panel() -> None:
+    with pytest.raises(ValueError, match="owning panel"):
+        PanelDefinition(
+            name="p",
+            objective="o",
+            cases=(BenchmarkCase(case_id="a", panel="other"),),
+        )
+
+
+def test_a_benchmark_requires_at_least_one_panel() -> None:
+    with pytest.raises(ValueError, match="at least one panel"):
+        ResolvedBenchmark(name="b", objective="o")
+
+
 def test_a_digest_may_use_either_hex_case() -> None:
     digest = "A" * 32 + "f" * 32
 

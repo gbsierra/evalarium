@@ -22,6 +22,15 @@ def test_char_similarity_is_zero_when_prediction_is_empty() -> None:
     assert normalized_char_similarity("", "main content") == 0.0
 
 
+def test_empty_texts_score_as_identical() -> None:
+    assert token_f1("", "") == 1.0
+    assert token_f1("alpha", "") == 0.0
+    assert token_f1("abc", "xyz") == 0.0
+    assert normalized_char_similarity("", "") == 1.0
+    assert normalized_char_similarity("a", "") == 0.0
+    assert normalized_char_similarity("a", "a") == 1.0
+
+
 if __name__ == "__main__":
     from evalarium.lib.testing.runner import test_main
 

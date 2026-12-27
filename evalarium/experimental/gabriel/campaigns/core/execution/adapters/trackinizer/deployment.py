@@ -50,7 +50,7 @@ class LocalTrackinizerDeployment:
         self.environment: Mapping[str, str] | None = None
         self._probe: Callable[[str, float], dict[str, PlainTree]] | None = None
         self.probe_timeout = 5.0
-        self._sleep = time.sleep
+        self._sleep: Callable[[float], None] = time.sleep
         self._server_process: subprocess.Popen[bytes] | None = None
 
     @property

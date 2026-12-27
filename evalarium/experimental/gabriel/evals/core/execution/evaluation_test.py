@@ -25,16 +25,18 @@ from evalarium.experimental.gabriel.evals.core.execution.benchmark_test import (
     FakePanelEvaluator,
     FakePanelExecutor,
 )
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ExecutionResult,
+)
 from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
+    _execute_session,
+    render_prompt,
     run_evaluation,
     validate_evaluation,
 )
 from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
     bind_trackinizer_adapter,
     prepare_run,
-)
-from evalarium.experimental.gabriel.evals.core.execution.results import (
-    ExecutionResult,
 )
 from evalarium.experimental.gabriel.evals.core.execution.runner import EvaluationRunner
 from evalarium.experimental.gabriel.shared.lib.files import sha256
@@ -507,6 +509,120 @@ def test_evaluation_runs_trackinizer_lifecycle_in_order(tmp_path: Path) -> None:
         "inspect",
         "collect_artifacts",
     ]
+
+
+def test_render_prompt_hashes_the_evaluation_prompt(tmp_path: Path) -> None:
+    prompt_path = tmp_path / "prompt.md"
+    prompt_path.write_text("hello", encoding="utf-8")
+    prompt = Prompt.Config()
+    prompt.blocks["main"] = prompt_path
+    config = _config("prompted")
+    config.prompt = prompt
+    rendered, sources, digest = render_prompt(Evaluation(config))
+    assert rendered == "hello"
+    assert sources == (str(prompt_path),)
+    assert digest is not None
+
+
+def test_run_evaluation_requires_an_executor_for_sagent() -> None:
+    evaluation = Evaluation(_config("one"))
+    evaluation.executor = None
+    with pytest.raises(ValueError, match="requires an executor"):
+        run_evaluation(evaluation)
+    with pytest.raises(ValueError, match="requires an executor"):
+        _execute_session(evaluation, prepare_run(evaluation, run_id="r"))
+
+
+def test_failed_sagent_session_skips_benchmarks(tmp_path: Path) -> None:
+    config = Evaluation.Config()
+    config.name = "failed-session"
+    config.benchmarks = (_measured_topic(tmp_path),)
+    config.executor = _FailedExecutor.Config()
+    receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="failed")
+    assert receipt.status == "failed"
+
+
+def test_dry_run_session_skips_benchmark_execution(tmp_path: Path) -> None:
+    config = Evaluation.Config()
+    config.name = "dry-session"
+    config.benchmarks = (_measured_topic(tmp_path),)
+    executor = NoOpExecutor.Config()
+    executor.status = "dry_run"
+    config.executor = executor
+    receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="dry")
+    assert receipt.status == "dry_run"
+
+
+def test_evaluation_without_session_or_benchmarks_fails() -> None:
+    evaluation = Evaluation(_config("one"))
+    evaluation.campaigns.clear()
+    evaluation.benchmarks = ()
+    evaluation.executor = None
+    with pytest.raises(ValueError, match="at least one campaign or benchmark"):
+        run_evaluation(evaluation, run_id="empty")
+
+
+class _SkillExecutor:
+    class Config(Fig["_SkillExecutor"]):
+        pass
+
+    launches_sagent = True
+
+    def __init__(self, config: Config) -> None:
+        del config
+
+    def execute(
+        self,
+        prepared_run: PreparedRun,
+        *,
+        run_id: str,
+    ) -> ExecutionResult:
+        del prepared_run
+        return ExecutionResult(
+            status="complete",
+            artifacts={
+                "skill_sources": ["skill.md"],
+                "skill_digests": {"skill.md": "abc"},
+            },
+            run_id=run_id,
+        )
+
+
+class _CollectingAdapter:
+    class Config(Fig["_CollectingAdapter"]):
+        pass
+
+    def __init__(self, config: Config) -> None:
+        del config
+
+    def preflight(self) -> None:
+        return None
+
+    def prepare(self) -> None:
+        return None
+
+    def inspect(self) -> None:
+        return None
+
+    def collect_artifacts(self) -> dict[str, str]:
+        return {"collected": "yes"}
+
+
+def test_receipt_records_skills_model_and_collected_artifacts(tmp_path: Path) -> None:
+    config = _config("provenance")
+    config.executor = _SkillExecutor.Config()
+    runtime = config.runtime
+    assert isinstance(runtime, EvaluationRuntime.Config)
+    runtime.sagent.model_provider = "openai"
+    runtime.sagent.model = "gpt"
+    trackinizer = runtime.trackinizer
+    assert isinstance(trackinizer, Trackinizer.Config)
+    trackinizer.adapter_factory = _CollectingAdapter.Config()
+    receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="prov")
+    assert receipt.provenance["skill_sources"] == ["skill.md"]
+    assert receipt.provenance["skill_digests"] == {"skill.md": "abc"}
+    assert receipt.provenance["sagent_model"] == "openai/gpt"
+    assert receipt.artifacts["collected"] == "yes"
 
 
 def test_evaluation_restores_trackinizer_when_initial_export_is_set(

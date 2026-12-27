@@ -13,9 +13,6 @@ from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
 )
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
-    ExecutionBudget,
-    KnowOpSession,
-    Trackinizer,
     TrackinizerGraph,
 )
 
@@ -31,21 +28,19 @@ def apply_local_runtime(
     config: Evaluation.Config,
     local: LocalRuntimeData,
 ) -> None:
-    """Apply portable local pins onto the evaluation Config tree."""
-    runtime = config.runtime
-    if not isinstance(runtime, EvaluationRuntime.Config):
-        return
+    """Apply portable local pins onto the evaluation Config tree.
 
+    Args:
+      config: The evaluation Config to overlay.
+      local: The loaded local runtime values.
+
+    """
+    runtime = config.runtime
     knowop = runtime.knowop
-    if (
-        local.knowop.profile
-        and isinstance(knowop, KnowOpSession.Config)
-        and not knowop.profile
-    ):
+    if local.knowop.profile and not knowop.profile:
         knowop.profile = local.knowop.profile
 
-    trackinizer = runtime.trackinizer
-    graph = trackinizer.graph if isinstance(trackinizer, Trackinizer.Config) else None
+    graph = runtime.trackinizer.graph
     if isinstance(graph, TrackinizerGraph.Config):
         local_target = local.trackinizer.get(graph.name)
         if local_target is not None and local_target.revision:
@@ -66,7 +61,13 @@ def apply_local_machine_paths(
     evaluation: Evaluation,
     local: LocalRuntimeData,
 ) -> None:
-    """Fill machine paths onto a made evaluation runtime."""
+    """Fill machine paths onto a made evaluation runtime.
+
+    Args:
+      evaluation: The made evaluation whose runtime receives machine paths.
+      local: The loaded local runtime values.
+
+    """
     runtime = evaluation.runtime
     if local.knowop.host and not runtime.knowop.host:
         runtime.knowop.host = local.knowop.host
@@ -102,10 +103,15 @@ def apply_local_machine_paths(
                     deployment.url = local_target.url
     values = {key.lower(): value for key, value in local.values.items()}
     trax = values.get("trax")
-    if trax and graph is not None:
+    if trax is not None and trax and graph is not None:
         graph.trax_command = (trax,)
     service_key_dir = values.get("service_key_dir")
-    if service_key_dir and graph is not None and graph.service_key_dir is None:
+    if (
+        service_key_dir is not None
+        and service_key_dir
+        and graph is not None
+        and graph.service_key_dir is None
+    ):
         graph.service_key_dir = Path(service_key_dir).expanduser().resolve()
 
 
@@ -123,24 +129,20 @@ def _apply_local_values(config: Evaluation.Config, local: LocalRuntimeData) -> N
     """Move remaining local scalar keys onto their typed owners."""
     values = {key.lower(): value for key, value in local.values.items()}
     runtime = config.runtime
-    if isinstance(runtime, EvaluationRuntime.Config) and isinstance(
-        runtime.budget,
-        ExecutionBudget.Config,
-    ):
-        if "time_limit" in values and runtime.budget.time_limit is None:
-            runtime.budget.time_limit = values["time_limit"]
-        if "timeout_seconds" in values and runtime.budget.timeout_seconds is None:
-            runtime.budget.timeout_seconds = values["timeout_seconds"]
+    if "time_limit" in values and runtime.budget.time_limit is None:
+        runtime.budget.time_limit = values["time_limit"]
+    if "timeout_seconds" in values and runtime.budget.timeout_seconds is None:
+        runtime.budget.timeout_seconds = values["timeout_seconds"]
     executor = config.executor
     if isinstance(executor, KnowOpExecutor.Config):
         knowop = values.get("knowop")
-        if knowop and executor.knowop is None:
+        if knowop is not None and knowop and executor.knowop is None:
             executor.knowop = Path(knowop).expanduser()
         cwd = values.get("launcher_cwd") or values.get("cwd")
-        if cwd and executor.cwd is None:
+        if cwd is not None and cwd and executor.cwd is None:
             executor.cwd = Path(cwd).expanduser()
         result_path = values.get("result_path")
-        if result_path and executor.result_path is None:
+        if result_path is not None and result_path and executor.result_path is None:
             executor.result_path = Path(result_path).expanduser()
         submit_only = values.get("submit_only")
         if submit_only is not None and submit_only.strip().lower() in {
@@ -151,7 +153,7 @@ def _apply_local_values(config: Evaluation.Config, local: LocalRuntimeData) -> N
             executor.submit_only = True
     if isinstance(executor, BenchmarkRunExecutor.Config):
         mode = values.get("mode")
-        if mode and "mode" not in executor.runtime:
+        if mode is not None and mode and "mode" not in executor.runtime:
             executor.runtime["mode"] = mode
 
 

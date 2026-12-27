@@ -43,7 +43,7 @@ class Evaluation:
         """Catalog benchmarks this evaluation measures."""
 
         runtime: EvaluationRuntime.Config = field(
-            default_factory=EvaluationRuntime.Config
+            default_factory=EvaluationRuntime.Config,
         )
         """Launch settings for KnowOp, Sagent, budget, and Trackinizer."""
 
@@ -107,6 +107,7 @@ class Evaluation:
         self.sagent = self.runtime.sagent
         self.budget = self.runtime.budget
         self.session_paths = dict(config.session_paths)
+        self.executor: Executor | None
         if config.executor is not None:
             self.executor = config.executor.make()
         elif self.campaigns:

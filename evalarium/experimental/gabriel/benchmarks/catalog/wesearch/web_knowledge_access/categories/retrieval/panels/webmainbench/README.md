@@ -1,7 +1,7 @@
 # Panel: webmainbench
 
-Topic: `web_knowledge_access`  
-Category: `retrieval`  
+Topic: `web_knowledge_access`
+Category: `retrieval`
 Panel: `webmainbench`
 
 ## Measurement surface
