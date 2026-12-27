@@ -90,7 +90,8 @@ def test_launch_does_not_retry_success_session_or_hard_failures(
     command = ["knowop", "run"]
 
     def succeed(
-        got_spec: KnowOpRunSpec, got_command: list[str]
+        got_spec: KnowOpRunSpec,
+        got_command: list[str],
     ) -> CompletedProcess[str]:
         return record(got_spec, got_command, returncode=0, stdout="ok", stderr="")
 
@@ -147,7 +148,8 @@ def test_launch_uses_the_final_attempt_after_retries(
     command = ["knowop", "run"]
 
     def fake_launch(
-        got_spec: KnowOpRunSpec, got_command: list[str]
+        got_spec: KnowOpRunSpec,
+        got_command: list[str],
     ) -> CompletedProcess[str]:
         assert got_spec is spec
         assert got_command is command

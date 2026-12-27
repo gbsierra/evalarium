@@ -95,12 +95,17 @@ def test_runtime_session_env_names_the_chosen_checkouts() -> None:
 def test_checkout_pythonpath_names_sagent_then_wesearch(tmp_path: Path) -> None:
     sagent = tmp_path / "sagent"
     wesearch = tmp_path / "wesearch"
-    sagent.mkdir()
+    sagent_site = sagent / ".venv" / "lib" / "python3.12" / "site-packages"
+    sagent_site.mkdir(parents=True)
     wesearch.mkdir()
 
     path = checkout_pythonpath({"sagent": sagent, "wesearch": wesearch})
 
-    assert path.split(":")[:2] == [str(sagent.resolve()), str(wesearch.resolve())]
+    assert path.split(":") == [
+        str(sagent.resolve()),
+        str(wesearch.resolve()),
+        str(sagent_site.resolve()),
+    ]
 
 
 def test_prepare_run_records_prompt_skills_inputs_and_session_paths(
