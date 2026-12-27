@@ -30,24 +30,24 @@ _CWD: Final[Path] = Path(__file__).resolve().parent
 def web_knowledge_access() -> Benchmark.Config:
     """Measure WeSearch HTML extraction on WebMainBench."""
     config = Benchmark.Config()
-    config.facts = _CWD / "web_knowledge_access" / "facts.json"
+    config.topic = _CWD / "web_knowledge_access" / "topic.json"
     panel = Panel.Config()
     panel.case_provider = ManifestCaseProvider.Config()
     panel.executor = WebMainBenchExecutor.Config()
     panel.evaluator = WebMainBenchEvaluator.Config()
-    config.panels["retrieval/webmainbench"] = panel
+    config.panel_bindings["retrieval/webmainbench"] = panel
     return config
 
 
 def agentic_research() -> Benchmark.Config:
     """Score Sagent WCXB page reports from a session report."""
     config = Benchmark.Config()
-    config.facts = _CWD / "agentic_research" / "facts.json"
+    config.topic = _CWD / "agentic_research" / "topic.json"
     panel = Panel.Config()
     panel.case_provider = ManifestCaseProvider.Config()
     panel.executor = WcxbExecutor.Config()
     panel.evaluator = WcxbEvaluator.Config()
-    config.panels["fetch/wcxb"] = panel
+    config.panel_bindings["fetch/wcxb"] = panel
     return config
 
 

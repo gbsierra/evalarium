@@ -115,7 +115,7 @@ def _reasons(results: Iterable[CaseEvaluationResult]) -> list[str | None]:
     return [result.failure_reason for result in results]
 
 
-def test_panel_adapters_score_every_selected_case() -> None:
+def test_panel_executor_and_evaluator_score_every_selected_case() -> None:
     executor = PanelExecutor()
     evaluator = PanelEvaluator()
 
@@ -165,7 +165,7 @@ def test_defaults_are_empty_mappings() -> None:
 
 
 @pytest.mark.parametrize("missing", ["executor", "evaluator"])
-def test_a_panel_needs_both_adapters(missing: str) -> None:
+def test_a_panel_needs_an_executor_and_an_evaluator(missing: str) -> None:
     run = run_benchmark(
         _DEFINITION,
         executors={} if missing == "executor" else {"panel": PanelExecutor()},
@@ -181,7 +181,7 @@ def test_a_panel_needs_both_adapters(missing: str) -> None:
     assert not run.report.complete
 
 
-def test_an_adapter_failure_fails_every_case() -> None:
+def test_an_executor_failure_fails_every_case() -> None:
     run = run_benchmark(
         _DEFINITION,
         executors={"panel": PanelExecutor(fail=True)},
@@ -198,7 +198,7 @@ def test_an_adapter_failure_fails_every_case() -> None:
     assert failed.provenance == {"panel_provenance_refs": ("ref",)}
 
 
-def test_adapters_must_return_results() -> None:
+def test_executor_and_evaluator_must_return_results() -> None:
     wrong_executor = run_benchmark(
         _DEFINITION,
         executors={"panel": cast("PanelExecutor", WrongExecutor())},

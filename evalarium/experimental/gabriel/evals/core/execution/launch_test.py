@@ -14,11 +14,13 @@ from evalarium.experimental.gabriel.evals.core.definition.evaluation import Eval
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.evals.core.execution import launch
 from evalarium.experimental.gabriel.evals.core.execution.launch import (
-    apply_local_machine_paths,
-    apply_local_runtime,
     evaluation_from_factory,
     main,
     run_factory,
+)
+from evalarium.experimental.gabriel.evals.core.execution.local_apply import (
+    apply_local_machine_paths,
+    apply_local_runtime,
 )
 from evalarium.experimental.gabriel.evals.core.execution.results import (
     ExecutionResult,

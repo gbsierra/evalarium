@@ -1,8 +1,9 @@
 # Benchmark documentation standard
 
-Every live benchmark must be understandable without reading the adapters.
+Every live benchmark must be understandable without reading the panel
+executors and evaluators.
 If a topic, category, panel, or case cannot be explained from its README
-and `facts.json`, it is not ready for the catalog.
+and `topic.json`, it is not ready for the catalog.
 
 Downloaded datasets, corpora, indexes, gold, holdouts, traces, and run
 outputs stay outside Git. The default cache is
@@ -16,7 +17,7 @@ cache. A failed download reports `unavailable`.
 ```text
 benchmarks/catalog/<repo>/README.md
 benchmarks/catalog/<repo>/<topic>/README.md
-benchmarks/catalog/<repo>/<topic>/facts.json
+benchmarks/catalog/<repo>/<topic>/topic.json
 benchmarks/catalog/<repo>/<topic>/categories/<category>/README.md
 benchmarks/catalog/<repo>/<topic>/categories/<category>/panels/<panel>/README.md
 benchmarks/catalog/<repo>/<topic>/categories/<category>/panels/<panel>/cases.json
@@ -89,9 +90,9 @@ Each documented case must state:
 Case docs may describe the task. They must not publish gold answers,
 expected source IDs, or other evaluator-only labels.
 
-## `facts.json`
+## `topic.json`
 
-`facts.json` is the machine-readable twin of the READMEs. It holds the topic,
+`topic.json` is the machine-readable twin of the READMEs. It holds the topic,
 its categories, and each category's panels. Topic, category, and panel
 `objective` fields must say what is measured. Panel `metadata` must name the
 benchmark, status, native metrics, execution path, and local asset roots.

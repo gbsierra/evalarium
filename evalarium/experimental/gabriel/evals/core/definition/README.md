@@ -3,9 +3,13 @@
 This directory contains the Configgle definitions for a complete evaluation.
 
 - `evaluation.py` defines `Evaluation` and `Evaluation.Config`.
+  `Evaluation.Config.benchmarks` holds the catalog benchmarks this evaluation
+  measures. Empty panel and case lists on a benchmark measure the whole
+  benchmark.
 
-`Evaluation.Config` injects an `Executor` and a `Collector`. Those
-protocols, along with `PreparedRun` and `ExecutionResult`, live in
+`Evaluation.Config` injects an `Executor` and a `Collector`. A campaign
+evaluation uses KnowOp when `executor` is empty. Those protocols, along
+with `PreparedRun` and `ExecutionResult`, live in
 [`../execution/contracts.py`](../execution/contracts.py).
 
 A/B alternatives are separate evaluation definitions, not treatment arms

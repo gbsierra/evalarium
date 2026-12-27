@@ -56,7 +56,7 @@ def _evaluation(
 ) -> Evaluation:
     config = Evaluation.Config()
     config.name = "eval"
-    config.benchmarks["c"] = Benchmark.Config()
+    config.benchmarks = (Benchmark.Config(),)
     if campaign is not None:
         config.campaigns["campaign"] = campaign
     if runtime is not None:
@@ -303,6 +303,7 @@ def test_a_managed_remote_session_runs_against_its_target(
         "S": "1",
         "TRACKINIZER_URL": "https://trackinizer.example",
         "TRACKINIZER_TOKEN_FILE": str(tmp_path / "key"),
+        "TRACKINIZER_PROFILE": "t",
         "TRACKINIZER_GRAPH": "g",
         "TRAX_EXECUTABLE": evaluation.target.trax_invocation(),
         "KNOWOP_SKILL_DIRS": str(run_dir / ".sagent" / "skills"),
@@ -640,7 +641,13 @@ def test_the_system_prompt_states_every_authoritative_value(
 
     spec = fake.specs[0]
     assert (spec.knowop, spec.profile, spec.host) == (Path("/opt/ko"), "p", "")
-    trax = f"env TRACKINIZER_URL={url} TRACKINIZER_GRAPH=g trackinizer"
+    trax = (
+        "env "
+        f"TRACKINIZER_URL={url} "
+        "TRACKINIZER_PROFILE=t "
+        "TRACKINIZER_GRAPH=g "
+        "trackinizer"
+    )
     assert spec.system_prompt == (
         "P x {{OTHER}}"
         "\n\nResolved native execution target for this run (authoritative):\n"
@@ -653,11 +660,14 @@ def test_the_system_prompt_states_every_authoritative_value(
         "- Child-work deadline: stop submitting work by 0 seconds\n"
         "Resolved native target context (authoritative):\n"
         f"- Trackinizer URL: {url}\n"
+        "- Trackinizer auth mode: no-auth\n"
         f"- Trax executable: {trax}\n"
+        "- active graph profile: t\n"
         "- graph target: g\n"
         "Authoritative session environment (use these exact values):\n"
         "- RUN=x\n"
         "- TRACKINIZER_GRAPH=g\n"
+        "- TRACKINIZER_PROFILE=t\n"
         f"- TRACKINIZER_URL={url}\n"
         f"- TRAX_EXECUTABLE={trax}\n"
         "When invoking native tools, use the authoritative values above; do "

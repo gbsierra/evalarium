@@ -112,8 +112,9 @@ The factual hierarchy is:
 Repo → Topic → Category → Panel → Case
 ```
 
-`Benchmark.Config` binds a facts manifest, panel adapters, and optional
-suite or panel selection. Datasets and holdouts stay outside Git.
+`Benchmark.Config` binds a topic file and panel bindings. An evaluation
+attaches that benchmark and may name the panels and cases it measures.
+Datasets and holdouts stay outside Git.
 
 A/B comparisons belong in `evals/`, not in a benchmark package.
 
@@ -126,7 +127,6 @@ def baseline() -> Evaluation.Config:
     """AirCopBench campaign baseline arm (without System One)."""
     evaluation = Evaluation.Config()
     evaluation.campaigns["aircopbench"] = aircopbench()
-    evaluation.executor = KnowOpExecutor.Config()
     evaluation.collector = AirCopBenchCollector.Config()
     return evaluation
 ```
@@ -145,9 +145,9 @@ def systemone() -> Evaluation.Config:
 - The factory docstring is the human contract. Launch copies it onto `doc`.
 - Launch fills `name` from the catalog package and factory, such as
   `systemone_aircopbench.baseline`. An explicit `name` wins.
-- `campaigns` and `benchmarks` are named compositions.
+- `campaigns` are named compositions. `benchmarks` are the catalog benchmarks this evaluation measures.
 - `runtime` owns declared launch settings, including the execution budget and `runtime.trackinizer` for the graph, restore, export, and local deployment. Machine paths overlay at launch from that evaluation's local runtime file.
-- `executor` launches Sagent work, with or without a campaign. A Sagent evaluation must set one.
+- `executor` launches Sagent work. A campaign evaluation uses KnowOp when this is empty. A Sagent evaluation without a campaign sets KnowOp.
 - `collector` turns native artifacts into measured metrics.
 - `prompt` is the evaluation prompt. Live Sagent evals declare the native
   skills launch provides so Sagent records the outer evaluation.

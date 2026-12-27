@@ -24,10 +24,10 @@ type Manifest = Mapping[str, PlainTree]
 
 
 def load_benchmark(path: Path) -> ResolvedBenchmark:
-    """Load a factual benchmark from ``facts.json``.
+    """Load a factual benchmark from ``topic.json``.
 
     Args:
-      path: Benchmark facts path.
+      path: Benchmark topic path.
 
     Returns:
       benchmark: The resolved topic, with panels owned by its categories.
@@ -61,7 +61,7 @@ def load_provenance_manifest(path: Path) -> tuple[ProvenanceEntry, ...]:
     """Load provenance entries from a facts file or a provenance list.
 
     Args:
-      path: ``facts.json`` or a JSON provenance document.
+      path: ``topic.json`` or a JSON provenance document.
 
     Returns:
       entries: The declared provenance records.

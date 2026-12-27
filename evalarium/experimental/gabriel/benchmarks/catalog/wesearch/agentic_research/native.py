@@ -1,7 +1,7 @@
 """Score Sagent WCXB page reports.
 
-The evaluation launches Sagent through KnowOp. This adapter only loads the
-resulting report and scores it against evaluator-only gold.
+The evaluation launches Sagent through KnowOp. This executor and evaluator
+only load the resulting report and score it against evaluator-only gold.
 """
 # pyright: reportAny=false, reportExplicitAny=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownVariableType=false
 
@@ -57,7 +57,18 @@ class WcxbExecutor:
         candidate: Mapping[str, Any],
         runtime: Mapping[str, Any],
     ) -> BenchmarkExecutionResult:
-        """Load the native WCXB report for this panel."""
+        """Load the native WCXB report for this panel.
+
+        Args:
+          panel: The panel to execute.
+          cases: Its selected cases.
+          candidate: The system under test.
+          runtime: Run-wide settings.
+
+        Returns:
+          execution: The native output, before scoring.
+
+        """
         report = _session_report(candidate, runtime)
         if report is None:
             return BenchmarkExecutionResult(
@@ -99,7 +110,17 @@ class WcxbEvaluator:
         cases: tuple[BenchmarkCase, ...],
         execution: BenchmarkExecutionResult,
     ) -> tuple[CaseEvaluationResult, ...]:
-        """Translate native page metrics into case results."""
+        """Translate native page metrics into case results.
+
+        Args:
+          panel: The executed panel.
+          cases: Its selected cases.
+          execution: The panel's native output.
+
+        Returns:
+          results: One result per case.
+
+        """
         report = execution.output if isinstance(execution.output, Mapping) else {}
         rows = report.get("cases", ()) if isinstance(report, Mapping) else ()
         by_id = {

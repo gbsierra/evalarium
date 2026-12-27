@@ -38,7 +38,7 @@ def _panel(name: str = "p") -> dict[str, PlainTree]:
 
 def test_load_benchmark_reads_nested_categories(tmp_path: Path) -> None:
     path = _write(
-        tmp_path / "facts.json",
+        tmp_path / "topic.json",
         {
             "name": "web_knowledge_access",
             "objective": "measure extraction",
@@ -83,7 +83,7 @@ def test_load_benchmark_reads_nested_categories(tmp_path: Path) -> None:
 
 def test_load_benchmark_rejects_top_level_panels(tmp_path: Path) -> None:
     path = _write(
-        tmp_path / "facts.json",
+        tmp_path / "topic.json",
         {
             "name": "b",
             "objective": "o",
@@ -96,7 +96,7 @@ def test_load_benchmark_rejects_top_level_panels(tmp_path: Path) -> None:
 
 
 def test_a_minimal_benchmark_is_rejected_without_panels(tmp_path: Path) -> None:
-    path = _write(tmp_path / "facts.json", {"name": "b", "objective": "o"})
+    path = _write(tmp_path / "topic.json", {"name": "b", "objective": "o"})
 
     with pytest.raises(ValueError, match="at least one panel"):
         load_benchmark(path)
@@ -104,7 +104,7 @@ def test_a_minimal_benchmark_is_rejected_without_panels(tmp_path: Path) -> None:
 
 def test_load_benchmark_rejects_non_list_case_manifests(tmp_path: Path) -> None:
     path = _write(
-        tmp_path / "facts.json",
+        tmp_path / "topic.json",
         {
             "name": "invalid",
             "objective": "test",
@@ -130,7 +130,7 @@ def test_load_benchmark_rejects_non_list_case_manifests(tmp_path: Path) -> None:
 
 def test_load_benchmark_rejects_unknown_fields(tmp_path: Path) -> None:
     path = _write(
-        tmp_path / "facts.json",
+        tmp_path / "topic.json",
         {
             "name": "b",
             "objective": "o",
@@ -154,7 +154,7 @@ def test_load_benchmark_rejects_a_non_json_file(tmp_path: Path) -> None:
 
 
 def test_a_missing_manifest_is_not_found(tmp_path: Path) -> None:
-    path = tmp_path / "absent" / "facts.json"
+    path = tmp_path / "absent" / "topic.json"
 
     with pytest.raises(FileNotFoundError):
         load_benchmark(path)
@@ -185,7 +185,7 @@ def test_load_case_manifest_reads_its_sources(tmp_path: Path) -> None:
 
 def test_load_provenance_manifest_reads_facts_entries(tmp_path: Path) -> None:
     path = _write(
-        tmp_path / "facts.json",
+        tmp_path / "topic.json",
         {"provenance": [{"id": "a", "kind": "k", "name": "n"}]},
     )
 

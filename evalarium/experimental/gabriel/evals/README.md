@@ -4,10 +4,11 @@
 live under `catalog/`, so the core remains easy to find as the catalog grows.
 
 An `Evaluation.Config` is one complete, reproducible research experiment. It
-composes named campaigns and/or benchmarks and contains every setting needed to
-execute that experiment. A/B comparison is represented by multiple complete
-evaluation configs, just as PriML represents alternatives as separate
-experiments (`exp000`, `exp001`).
+composes named campaigns and/or catalog benchmarks and contains every setting
+needed to execute that experiment. An attached benchmark may name the panels
+and cases this evaluation measures. A/B comparison is
+represented by multiple complete evaluation configs, just as PriML
+represents alternatives as separate experiments (`exp000`, `exp001`).
 
 `EvaluationRunner` sequences those complete configs and repetitions. Reporting
 then compares their receipts; the evaluation definition does not contain a

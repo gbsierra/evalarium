@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self, override
 
 import shlex
 
@@ -21,23 +21,39 @@ class TrackinizerGraph:
     class Config(Fig["TrackinizerGraph"]):
         name: str = ""
         """Logical target identifier (e.g. 'baseline', 'systemone')."""
+
         profile: str = ""
-        """Named trax profile selected for authenticated calls."""
+        """Named trax profile. Empty uses ``name``."""
+
         graph: str = ""
-        """Durable graph identifier isolating runs across treatments."""
+        """Durable graph identifier. Empty uses ``name``."""
+
         auth_mode: str = ""
-        """Authentication mode expected by the target server ('' = unset)."""
+        """Authentication mode expected by the target server. Empty uses ``no-auth``."""
 
         database_args: tuple[str, ...] = ()
         """Database engine flags; launch fills a local datadir when needed."""
 
         revision: str | None = None
         """Pinned Trackinizer git revision."""
+
         capabilities: tuple[str, ...] = ()
-        """Declared native Trackinizer lifecycle capabilities."""
+        """Declared native Trackinizer lifecycle capabilities. Empty uses the lifecycle capability."""
 
         service_key_name: str = ""
         """Optional service key name for authenticated targets."""
+
+        @override
+        def finalize(self) -> Self:
+            if not self.profile:
+                self.profile = self.name
+            if not self.graph:
+                self.graph = self.name
+            if not self.auth_mode:
+                self.auth_mode = "no-auth"
+            if not self.capabilities:
+                self.capabilities = ("trackinizer.environment_lifecycle.v1",)
+            return super().finalize()
 
     def __init__(self, config: Config) -> None:
         if not config.name.strip():

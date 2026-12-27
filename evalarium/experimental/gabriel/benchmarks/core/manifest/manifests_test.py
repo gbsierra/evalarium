@@ -56,7 +56,7 @@ def _cases(path: Path, *, refs: list[str], source_refs: list[str]) -> None:
 
 def _provenance(root: Path, *ids: str) -> None:
     _write(
-        root / "facts.json",
+        root / "topic.json",
         {
             "provenance": [{"id": entry, "kind": "k", "name": "n"} for entry in ids],
         },

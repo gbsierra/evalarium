@@ -6,6 +6,7 @@ import pytest
 
 from evalarium.experimental.gabriel.evals.core.execution.trackinizer_phases import (
     run_trackinizer_phases,
+    trackinizer_lifecycle,
 )
 
 
@@ -31,6 +32,19 @@ class Adapter:
         return "not a mapping"
 
     restore = "not callable"
+
+
+def test_trackinizer_lifecycle_includes_restore_for_an_initial_export(
+    tmp_path: Path,
+) -> None:
+    assert trackinizer_lifecycle(initial_export=None) == (
+        ("preflight", "prepare"),
+        ("inspect", "collect_artifacts"),
+    )
+    assert trackinizer_lifecycle(initial_export=tmp_path / "seed.jsonl") == (
+        ("preflight", "prepare", "restore"),
+        ("inspect", "collect_artifacts"),
+    )
 
 
 def test_requested_phases_run_in_order(tmp_path: Path) -> None:

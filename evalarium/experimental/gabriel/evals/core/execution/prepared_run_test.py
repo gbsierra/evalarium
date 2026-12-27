@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+from evalarium.experimental.gabriel.evals.core.execution.contracts import PreparedRun
 from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
-    PreparedRun,
     checkout_pythonpath,
     runtime_session_env,
 )

@@ -189,12 +189,36 @@ def test_a_trackinizer_target_is_checked(
 def test_a_bare_target_has_an_empty_environment() -> None:
     target = _target().make()
 
-    assert target.execution_environment() == {}
+    assert target.profile == "t"
+    assert target.graph == "t"
+    assert target.execution_environment() == {
+        "TRACKINIZER_PROFILE": "t",
+        "TRACKINIZER_GRAPH": "t",
+    }
     assert target.secret_execution_environment() == {}
-    assert target.trax_invocation() == "env trackinizer"
-    assert target.execution_context() == {"Trax executable": "env trackinizer"}
+    assert target.trax_invocation() == (
+        "env TRACKINIZER_PROFILE=t TRACKINIZER_GRAPH=t trackinizer"
+    )
+    assert target.auth_mode == "no-auth"
+    assert target.capabilities == ("trackinizer.environment_lifecycle.v1",)
+    assert target.execution_context() == {
+        "active graph profile": "t",
+        "graph target": "t",
+        "Trackinizer auth mode": "no-auth",
+        "Trax executable": target.trax_invocation(),
+    }
     assert not target.endpoint_url()
-    assert target.identity() == ((), "", "", "")
+    assert target.identity() == ((), "t", "t", "no-auth")
+
+
+def test_a_target_keeps_an_explicit_profile_and_graph() -> None:
+    config = _target()
+    config.profile = "p"
+    config.graph = "g"
+
+    target = config.make()
+
+    assert (target.name, target.profile, target.graph) == ("t", "p", "g")
 
 
 def test_a_full_target_describes_its_client(tmp_path: Path) -> None:
@@ -261,7 +285,7 @@ def test_a_target_keeps_its_destination_fields() -> None:
     target = config.make()
     target.allow_dirty = True
 
-    assert target.config == config
+    assert target.config == config.finalized()
     assert (
         target.auth_mode,
         target.revision,
@@ -293,7 +317,9 @@ def test_the_server_command_stands_in_for_trax() -> None:
     target.command = ("server",)
     target.trax_command = ()
 
-    assert target.trax_invocation() == "env server"
+    assert target.trax_invocation() == (
+        "env TRACKINIZER_PROFILE=t TRACKINIZER_GRAPH=t server"
+    )
 
 
 def test_the_service_key_is_a_secret(tmp_path: Path) -> None:
@@ -346,7 +372,6 @@ def test_trackinizer_keeps_declared_settings(tmp_path: Path) -> None:
     config.readiness_min_rows = 1
     config.initial_export = tmp_path / "seed.jsonl"
     config.final_export = True
-    config.phases = ("preflight", "prepare")
     config.deployment.start_server = True
     config.deployment.isolate_datadir_per_run = True
     config.deployment.url = "http://127.0.0.1:8892"
@@ -358,10 +383,25 @@ def test_trackinizer_keeps_declared_settings(tmp_path: Path) -> None:
     assert trackinizer.readiness_min_rows == 1
     assert trackinizer.initial_export == tmp_path / "seed.jsonl"
     assert trackinizer.final_export
-    assert trackinizer.phases == ("preflight", "prepare")
     assert trackinizer.deployment.start_server
     assert trackinizer.deployment.isolate_datadir_per_run
     assert trackinizer.deployment.url == "http://127.0.0.1:8892"
+
+
+def test_restore_adds_the_logical_restore_capability(tmp_path: Path) -> None:
+    graph = TrackinizerGraph.Config()
+    graph.name = "baseline"
+    config = Trackinizer.Config()
+    config.graph = graph
+    config.initial_export = tmp_path / "seed.jsonl"
+
+    trackinizer = config.make()
+
+    assert trackinizer.graph is not None
+    assert trackinizer.graph.capabilities == (
+        "trackinizer.environment_lifecycle.v1",
+        "trackinizer.logical_restore.v1",
+    )
 
 
 @pytest.mark.parametrize(

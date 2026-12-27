@@ -104,7 +104,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if flags.diff_with is not None:
         other = _evaluation(flags.diff_with)
         stamp_run_identity(other, flags.diff_with)
-        text = config.udiff(other, mode="fields")
+        text = config.udiff(other.finalized(), mode="fields")
     elif flags.print_only:
         text = config.pformat()
     else:
@@ -129,59 +129,6 @@ class Flags(Protocol):
     run_id: str | None
     print_only: bool
     diff_with: str | None
-
-
-def _add_arguments(parser: argparse.ArgumentParser) -> None:
-    """Register flags on ``parser``."""
-    parser.add_argument(
-        "config",
-        help="Dotted path to a zero-arg factory returning Evaluation.Config.",
-    )
-    parser.add_argument(
-        "--override",
-        action="append",
-        default=[],
-        metavar="PATH=VALUE",
-        help="Override a nested config field (repeatable).",
-    )
-    parser.add_argument(
-        "--local-runtime",
-        type=Path,
-        default=None,
-        help="Optional gitignored runtime.local.json.",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        default=None,
-        help="Directory to write RunReceipt JSON.",
-    )
-    parser.add_argument(
-        "--run-id",
-        default=None,
-        help="Optional explicit run identifier.",
-    )
-    parser.add_argument(
-        "--print-only",
-        action="store_true",
-        help="Pretty-print the finalized config and exit.",
-    )
-    parser.add_argument(
-        "--diff-with",
-        default=None,
-        help="Compare this config against another factory path (mode='fields').",
-    )
-
-
-def _evaluation(factory_path: str) -> Evaluation.Config:
-    """Resolve a factory that must return an evaluation config."""
-    config = resolve_config(factory_path)
-    if not isinstance(config, Evaluation.Config):
-        raise TypeError(
-            f"'{factory_path}' returned {type(config).__name__}, "
-            "expected Evaluation.Config",
-        )
-    return config
 
 
 def derive_evaluation_name(factory_path: str) -> str:
@@ -249,6 +196,7 @@ def _configure(
     config = _evaluation(factory_path)
     apply_overrides(config, list(overrides))
     stamp_run_identity(config, factory_path)
+    config = config.finalized()
     if local_runtime is not None:
         apply_local_runtime(config, load_local_runtime(local_runtime))
     resolved_output_dir = (
@@ -276,8 +224,59 @@ def _run(
 
 
 __all__ = [
-    "apply_local_machine_paths",
-    "apply_local_runtime",
     "main",
     "run_factory",
 ]
+
+
+def _add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Register flags on ``parser``."""
+    parser.add_argument(
+        "config",
+        help="Dotted path to a zero-arg factory returning Evaluation.Config.",
+    )
+    parser.add_argument(
+        "--override",
+        action="append",
+        default=[],
+        metavar="PATH=VALUE",
+        help="Override a nested config field (repeatable).",
+    )
+    parser.add_argument(
+        "--local-runtime",
+        type=Path,
+        default=None,
+        help="Optional gitignored runtime.local.json.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Directory to write RunReceipt JSON.",
+    )
+    parser.add_argument(
+        "--run-id",
+        default=None,
+        help="Optional explicit run identifier.",
+    )
+    parser.add_argument(
+        "--print-only",
+        action="store_true",
+        help="Pretty-print the finalized config and exit.",
+    )
+    parser.add_argument(
+        "--diff-with",
+        default=None,
+        help="Compare this config against another factory path (mode='fields').",
+    )
+
+
+def _evaluation(factory_path: str) -> Evaluation.Config:
+    """Resolve a factory that must return an evaluation config."""
+    config = resolve_config(factory_path)
+    if not isinstance(config, Evaluation.Config):
+        raise TypeError(
+            f"'{factory_path}' returned {type(config).__name__}, "
+            "expected Evaluation.Config",
+        )
+    return config

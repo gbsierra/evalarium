@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import os
 
-from configgle import Fig, Makeable
+from configgle import Fig
 
 from evalarium.experimental.gabriel.shared.runtime.definition.execution_budget import (
     ExecutionBudget,
@@ -32,19 +32,21 @@ class EvaluationRuntime:
     """Launch settings bound into one evaluation."""
 
     class Config(Fig["EvaluationRuntime"]):
-        knowop: Makeable[KnowOpSession] = field(default_factory=KnowOpSession.Config)
+        knowop: KnowOpSession.Config = field(default_factory=KnowOpSession.Config)
         """KnowOp placement and session settings."""
-        sagent: Makeable[SagentModel] = field(default_factory=SagentModel.Config)
+
+        sagent: SagentModel.Config = field(default_factory=SagentModel.Config)
         """Default Sagent provider, model, and effort settings."""
 
-        budget: Makeable[ExecutionBudget] = field(
+        budget: ExecutionBudget.Config = field(
             default_factory=ExecutionBudget.Config,
         )
         """Session duration, launcher wait, and Sagent spend cap."""
-        trackinizer: Makeable[Trackinizer] = field(
+
+        trackinizer: Trackinizer.Config = field(
             default_factory=Trackinizer.Config,
         )
-        """Trackinizer graph, restore, export, phases, and local deployment settings."""
+        """Trackinizer graph, restore, export, and local deployment settings."""
 
     def __init__(self, config: Config) -> None:
         self.config = config

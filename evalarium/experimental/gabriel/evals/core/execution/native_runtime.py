@@ -56,7 +56,7 @@ def require_capabilities(
     *,
     owner: str,
 ) -> None:
-    """Fail when an adapter's declared native requirements are unavailable.
+    """Fail when required native capabilities are unavailable.
 
     Capability names are versioned contracts owned by the native repository.
     The exact checkout revision remains the authoritative implementation
@@ -64,7 +64,7 @@ def require_capabilities(
 
     Args:
       provided: The capabilities the runtime declares.
-      required: The capabilities the adapter needs.
+      required: The capabilities the caller needs.
       owner: The runtime's owner, for the error.
 
     Raises:

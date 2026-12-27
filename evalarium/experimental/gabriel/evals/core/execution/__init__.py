@@ -1,1 +1,1 @@
-"""Prepared evaluation runs and benchmark execution adapters."""
+"""Prepared evaluation runs and benchmark execution."""

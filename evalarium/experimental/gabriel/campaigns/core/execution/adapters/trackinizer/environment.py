@@ -70,7 +70,15 @@ class TrackinizerAdapter:
         probe: Callable[[str, float], Status] | None = None,
         probe_timeout: float = 5.0,
     ) -> None:
-        """Attach the graph destination and copy resolved client settings onto it."""
+        """Attach the graph destination and copy resolved client settings onto it.
+
+        Args:
+          target: The graph destination to bind.
+          environment: Client environment for later native commands.
+          probe: Reads the server's version, raising ``RuntimeError`` when down.
+          probe_timeout: Seconds each probe waits.
+
+        """
         self.target = target
         self.environment = environment
         self.probe_timeout = probe_timeout
@@ -142,7 +150,7 @@ class TrackinizerAdapter:
         """Check the pinned target and native capabilities before launch.
 
         Args:
-          evidence_dir: Unused; Trackinizer phases pass it to every phase.
+          evidence_dir: Unused; the Trackinizer lifecycle passes it to every step.
 
         Returns:
           evidence: The target's identity, and its server's version or that

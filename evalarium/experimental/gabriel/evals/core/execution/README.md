@@ -1,8 +1,8 @@
 # Evaluation execution
 
 This directory runs a made evaluation. It contains the batch runner, the
-prepared run handoff, the CLI launcher, local runtime overlays, Trackinizer
-phases, execution results, and the benchmark execution adapter.
+prepared run handoff, the CLI launcher, local runtime overlays, the
+Trackinizer lifecycle, execution results, and `BenchmarkRunExecutor`.
 
 The `Evaluation` Configgle definition lives in [`../definition/`](../definition/).
 
@@ -19,7 +19,7 @@ Campaign and benchmark implementations remain owned by their respective cores.
 | [`launch.py`](launch.py) | CLI launcher for evaluation factories |
 | [`local_apply.py`](local_apply.py) | Per-evaluation local runtime path overlay |
 | [`benchmark.py`](benchmark.py) | `BenchmarkRunExecutor` |
-| [`trackinizer_phases.py`](trackinizer_phases.py) | Requested Trackinizer phases around a Sagent run |
+| [`trackinizer_phases.py`](trackinizer_phases.py) | Trackinizer lifecycle around a Sagent run |
 | [`native_runtime.py`](native_runtime.py) | Git revision and capability checks |
 | [`results.py`](results.py) | Receipt conversion for `ExecutionResult` |
 
@@ -30,7 +30,7 @@ Evaluation.Config
   → launch.py resolves the factory and local runtime
   → run_evaluation()
   → PreparedRun
-  → requested Trackinizer phases
+  → Trackinizer lifecycle
   → campaign executor and/or BenchmarkRunExecutor
   → collector
   → RunReceipt

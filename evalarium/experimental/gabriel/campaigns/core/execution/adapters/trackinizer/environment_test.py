@@ -10,7 +10,7 @@ from treekle import PlainTree, json_loads
 import pytest
 
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer import (
-    environment as trackinizer,
+    environment,
 )
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinizer.environment import (
     TrackinizerAdapter,
@@ -35,6 +35,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import io
+
+
+_ADAPTER_FIELDS: dict[int, dict[str, object]] = {}
 
 
 @dataclass(slots=True, kw_only=True)
@@ -153,7 +156,7 @@ def _target(command: Path | str = "trackinizer", **fields: object) -> Trackinize
     target = config.make()
     for name, value in instance_fields.items():
         setattr(target, name, value)
-    target._adapter_fields = adapter_fields  # type: ignore[attr-defined]
+    _ADAPTER_FIELDS[id(target)] = adapter_fields
     return target
 
 
@@ -324,7 +327,7 @@ def test_the_server_probe_reads_the_version_route(
         seen.append((url, timeout))
         return _Response(body=b'{"version": "1"}')
 
-    monkeypatch.setattr(trackinizer, "urlopen", urlopen)
+    monkeypatch.setattr(environment, "urlopen", urlopen)
 
     assert probe_trackinizer_server("http://h/TRAX/") == {"version": "1"}
     assert probe_trackinizer_server("http://h:1", 2.0) == {"version": "1"}
@@ -340,7 +343,7 @@ def test_a_bad_version_route_is_unreachable(
         del url, timeout
         return _Response(body=body)
 
-    monkeypatch.setattr(trackinizer, "urlopen", urlopen)
+    monkeypatch.setattr(environment, "urlopen", urlopen)
 
     with pytest.raises(RuntimeError, match="not reachable at http://h/api/version"):
         probe_trackinizer_server("http://h")
@@ -351,7 +354,7 @@ def test_an_unreachable_server_is_reported(monkeypatch: pytest.MonkeyPatch) -> N
         del timeout
         raise OSError(url)
 
-    monkeypatch.setattr(trackinizer, "urlopen", urlopen)
+    monkeypatch.setattr(environment, "urlopen", urlopen)
 
     with pytest.raises(RuntimeError, match="not reachable"):
         probe_trackinizer_server("http://h")
@@ -549,7 +552,7 @@ def test_a_live_target_defaults_to_the_http_probe(
         del url, timeout
         return _Response(body=b'{"version": "2"}')
 
-    monkeypatch.setattr(trackinizer, "urlopen", urlopen)
+    monkeypatch.setattr(environment, "urlopen", urlopen)
 
     identity = inspect_trackinizer_target(
         _target(executable, url="http://h:1"),
@@ -566,16 +569,18 @@ def _adapter(
     initial_export: Path | None = None,
     final_export: bool = False,
 ) -> TrackinizerAdapter:
-    flags = getattr(target, "_adapter_fields", {})
+    flags = _ADAPTER_FIELDS.get(id(target), {})
     config = Trackinizer.Config()
     config.initial_export = initial_export
     config.final_export = final_export
-    if "trax_environment_unset" in flags:
-        config.trax_environment_unset = flags["trax_environment_unset"]  # type: ignore[assignment]
+    unset = flags.get("trax_environment_unset")
+    if isinstance(unset, tuple) and all(isinstance(item, str) for item in unset):
+        config.trax_environment_unset = unset
     if "readiness_kind" in flags:
         config.readiness_kind = str(flags["readiness_kind"])
-    if "readiness_min_rows" in flags:
-        config.readiness_min_rows = int(flags["readiness_min_rows"])  # type: ignore[arg-type]
+    min_rows = flags.get("readiness_min_rows")
+    if isinstance(min_rows, int) and not isinstance(min_rows, bool):
+        config.readiness_min_rows = min_rows
     deployment = config.deployment
     deployment.url = target.url
     deployment.start_server = bool(flags.get("start_server"))
@@ -628,7 +633,7 @@ def test_preflight_checks_capabilities_and_the_server(
     restoring = _adapter(target, probe, initial_export=tmp_path / "e").preflight()
 
     assert evidence == {
-        "target_identity": [["--engine", "pglite"], "", "", ""],
+        "target_identity": [["--engine", "pglite"], "t", "t", "no-auth"],
         "server": {"version": "v", "timeout": 5.0},
     }
     assert restoring == evidence
@@ -660,7 +665,7 @@ def test_preflight_needs_restore_for_an_initial_export(
     target = _target(executable, capabilities=_CAPABILITIES[:1])
 
     assert _adapter(target, _Probe()).preflight() == {
-        "target_identity": [[], "", "", ""],
+        "target_identity": [[], "t", "t", "no-auth"],
     }
     with pytest.raises(RuntimeError, match=r"^Trackinizer .*logical_restore"):
         _adapter(target, _Probe(), initial_export=tmp_path / "e").preflight()
@@ -693,7 +698,13 @@ def test_the_adapter_runs_every_phase(
     assert native.calls[0][0][-2:] == ["--datadir", datadir]
     assert native.calls[1][0][-2:] == ["--datadir", datadir]
     assert native.calls[3][0] == ["trax", "export"]
-    assert [env for _, env in native.calls] == [{"PATH": "/bin"}] * 4
+    assert [env for _, env in native.calls] == [
+        {
+            "PATH": "/bin",
+            "TRACKINIZER_PROFILE": "t",
+            "TRACKINIZER_GRAPH": "t",
+        },
+    ] * 4
     assert artifacts == {
         "final_export": str(evidence / "final-graph.jsonl"),
         **{

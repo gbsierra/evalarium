@@ -35,10 +35,10 @@ catalog campaign.py
   → evals/core/execution/launch.py resolves Evaluation.Config
   → launch.py binds runtime.local.json when --local-runtime is set
   → run_evaluation() checks native runtimes and builds the prepared run
-  → requested pre-session Trackinizer phases
+  → pre-session Trackinizer lifecycle
   → campaigns/core/execution/executor.py submits the KnowOp session
   → Sagent runs the evaluation prompt
-  → requested post-session Trackinizer phases
+  → post-session Trackinizer lifecycle
   → optional benchmarks and collector
   → run_evaluation() writes the local RunReceipt
 ```

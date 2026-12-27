@@ -1,4 +1,4 @@
-"""Sidecar tests for WebMainBench library adapters."""
+"""Sidecar tests for the WebMainBench library executor and evaluator."""
 
 from __future__ import annotations
 
@@ -39,8 +39,8 @@ def test_executor_reports_unavailable_when_local_assets_are_missing(
     def missing_asset(*_relative: str) -> None:
         del _relative
 
-    def skip_download(_component: str) -> None:
-        del _component
+    def skip_download(component: str) -> None:
+        del component
 
     monkeypatch.setattr(
         "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.ensure_component_assets",
@@ -67,7 +67,8 @@ def test_executor_reports_unavailable_when_local_assets_are_missing(
 def test_executor_reports_unavailable_when_download_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fail_download(_component: str) -> None:
+    def fail_download(component: str) -> None:
+        del component
         raise OSError("offline")
 
     monkeypatch.setattr(

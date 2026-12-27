@@ -27,7 +27,7 @@ repositories remain the owners of their own behavior.
 
 `executor.py` submits the KnowOp Sagent session and returns an
 `ExecutionResult`. A remote host session needs an explicit host-side cwd.
-`run_evaluation()` owns Trackinizer phases and writes the local receipt.
+`run_evaluation()` owns the Trackinizer lifecycle and writes the local receipt.
 
 ### `adapters/`
 

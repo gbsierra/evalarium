@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CandidateManifest:
-    """Immutable campaign output contract consumed by benchmark adapters."""
+    """Immutable campaign output contract consumed by panel executors."""
 
     evaluation_id: str
     run_id: str

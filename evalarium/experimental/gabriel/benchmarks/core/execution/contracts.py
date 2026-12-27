@@ -1,4 +1,4 @@
-"""Stable boundaries between benchmark orchestration and native adapters.
+"""Stable boundaries between benchmark orchestration and panel executors.
 
 A panel binds an executor and an evaluator. The runner passes the selected
 cases together; one selected case is still one panel call.

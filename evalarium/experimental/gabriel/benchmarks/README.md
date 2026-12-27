@@ -11,9 +11,9 @@ benchmarks/
   core/                      # domain-neutral measurement library
   catalog/
     <repo>/                  # 1. Repo     (sagent, trackinizer, wesearch)
-      configs.py             #             Configgle factories for that repo
+      configs.py             #             Benchmark.Config factories and panel bindings
       <topic>/               # 2. Topic    (holistic benchmark)
-        facts.json           #             factual topic, categories, and panels
+        topic.json           #             factual topic, categories, and panels
         categories/          # 3. Category (capability group inside a topic)
           <category>/
             panels/          # 4. Panel    (one research substrate / source dataset)
@@ -22,11 +22,14 @@ benchmarks/
 
 - **`core/`** holds the domain-neutral contracts shared by every benchmark
   (definitions, facts, execution, and reports).
-- **`catalog/`** holds concrete benchmark suites.
+- **`catalog/`** holds concrete benchmark suites. Each `configs.py` factory
+  returns a `Benchmark.Config` with a `topic.json` path and `panel_bindings`.
+- **An evaluation** attaches a catalog benchmark and may name the panels and
+  cases it measures. Empty panel and case lists measure the whole benchmark.
 - **Large datasets, holdouts, and gold answers** stay outside Git. The
   default cache is `~/.cache/rekursiv-ai/evalarium/`. Set
   `REKURSIV_DATA_DIR` to override that root. Panels reference those files
-  via `facts.json`.
+  via `topic.json`.
 - **A/B comparisons** belong in `evals/`, not in this directory.
 
 Concrete benchmarks can later be promoted to a stable package after their

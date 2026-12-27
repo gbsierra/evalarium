@@ -34,6 +34,11 @@ Committed Configgle fields are the ones an evaluation factory declares.
 holds local process placement.
 `Evaluation.Config.runtime.trackinizer.graph` is the Trackinizer destination
 for that evaluation.
+`TrackinizerGraph.Config.name` is the authored identity. Launch fills an
+empty `profile` and empty `graph` from that name, empty `auth_mode` with
+`no-auth`, and empty `capabilities` with the lifecycle capability. Restore
+adds the logical-restore capability when `initial_export` is set. A factory
+may still set any of those fields when the value is a real choice.
 Machine paths, hosts, binaries, and attach-mode URLs stay in the local
 manifest and fill the made runtime objects at launch. Extra scalar
 bindings belong under `values` and do not join the evaluation tree.

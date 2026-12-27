@@ -1,4 +1,4 @@
-"""Run the Trackinizer phases an evaluation requested."""
+"""Run the Trackinizer lifecycle around a Sagent evaluation."""
 
 from __future__ import annotations
 
@@ -25,29 +25,45 @@ TRACKINIZER_PHASES: Final = (
 )
 
 
+def trackinizer_lifecycle(
+    *,
+    initial_export: Path | None,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return the pre-session and post-session Trackinizer steps.
+
+    Args:
+      initial_export: Starting graph restored before Sagent, if one is set.
+
+    Returns:
+      steps: Pre-session steps, then post-session steps.
+
+    """
+    pre = ("preflight", "prepare")
+    if initial_export is not None:
+        pre = (*pre, "restore")
+    return pre, ("inspect", "collect_artifacts")
+
+
 def run_trackinizer_phases(  # pragma: no cover -- live campaign Trackinizer boundary.
     adapter: object | None,
     phases: Sequence[str],
     *,
     evidence_dir: Path | None = None,
 ) -> dict[str, PlainRecord]:
-    """Run explicitly requested Trackinizer phases.
-
-    A requested phase must be implemented by the selected Trackinizer adapter.
-    An unrequested phase is never inferred or called.
+    """Run the named Trackinizer lifecycle steps.
 
     Args:
-      adapter: The Trackinizer adapter; each phase is its method of that name.
-      phases: The phases to run, in order.
-      evidence_dir: Where phases write evidence files; created when given.
+      adapter: The Trackinizer adapter; each step is its method of that name.
+      phases: The steps to run, in order.
+      evidence_dir: Where steps write evidence files; created when given.
 
     Returns:
-      evidence: Each phase's returned evidence, by phase; a phase that returns
+      evidence: Each step's returned evidence, by step; a step that returns
         ``None`` is left out.
 
     Raises:
-      ValueError: If a phase is unknown, or phases are requested without an adapter.
-      TypeError: If the adapter lacks a requested phase, or a phase returns
+      ValueError: If a step is unknown, or steps are given without an adapter.
+      TypeError: If the adapter lacks a named step, or a step returns
         something other than a plain mapping (``ReadError`` is a ``TypeError``).
 
     """
@@ -78,4 +94,8 @@ def run_trackinizer_phases(  # pragma: no cover -- live campaign Trackinizer bou
     return evidence
 
 
-__all__ = ["TRACKINIZER_PHASES", "run_trackinizer_phases"]
+__all__ = [
+    "TRACKINIZER_PHASES",
+    "run_trackinizer_phases",
+    "trackinizer_lifecycle",
+]

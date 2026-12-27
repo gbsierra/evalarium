@@ -63,9 +63,9 @@ The launcher resolves a factory that returns `Evaluation.Config`, applies
 overrides, stamps a blank `name` and `doc` from the factory, runs it, and
 writes a local receipt.
 
-A Sagent evaluation needs `executor`. Live Sagent work goes through
-KnowOp, with or without a campaign. Use the KnowOp skills for session
-launch, jobs, and host placement.
+A campaign evaluation uses KnowOp when `executor` is empty. A Sagent
+evaluation without a campaign sets KnowOp. Use the KnowOp skills for
+session launch, jobs, and host placement.
 
 ## 3. Repeat and sequence
 

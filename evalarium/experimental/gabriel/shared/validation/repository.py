@@ -2,7 +2,7 @@
 
 Each factory module is imported and each zero-argument factory it exports is
 called and built; an evaluation ``protocol`` also has its arm controls
-checked. Each ``facts.json`` holding a benchmark is loaded and its case
+checked. Each ``topic.json`` holding a benchmark is loaded and its case
 lineage checked. Nothing is executed beyond building configs.
 
 Examples:
@@ -69,7 +69,7 @@ def validate_repository(
     PackageValidation,
     ...,
 ]:  # pragma: no cover -- standalone validation CLI boundary.
-    """Validate a package's factories and its benchmark ``facts.json`` files.
+    """Validate a package's factories and its benchmark ``topic.json`` files.
 
     Args:
       package: The package's import name, e.g. ``evalarium``.
@@ -82,7 +82,7 @@ def validate_repository(
     root = _package_root(package)
     results = list(validate_configgle_factories(package))
     for base in (root / "benchmarks", root / "experimental" / "gabriel" / "benchmarks"):
-        for path in sorted(base.rglob("facts.json")):
+        for path in sorted(base.rglob("topic.json")):
             if "_archive" in path.parts:
                 continue
             try:
@@ -214,12 +214,12 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--include-benchmarks",
         action="store_true",
-        help="Also validate benchmark facts.json manifests.",
+        help="Also validate benchmark topic.json manifests.",
     )
 
 
 class _Facts(TypedDict, total=False):
-    """The part of a ``facts.json`` that marks it as a benchmark's."""
+    """The part of a ``topic.json`` that marks it as a benchmark's."""
 
     name: str
     objective: str

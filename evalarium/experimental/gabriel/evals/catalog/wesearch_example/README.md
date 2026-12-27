@@ -42,7 +42,7 @@ benchmark scores the Sagent result.
 
 `oscillator` attaches the existing
 [Oscillator campaign](../../../campaigns/catalog/oscillator/README.md).
-It copies that campaign's prompt block and adds
+Launch renders that campaign's prompt, then this evaluation's
 [`prompts/oscillator.md`](prompts/oscillator.md): while hillclimbing
 Oscillator, use WeSearch to research the option about to be tried. The
 WeSearch instruction lives on this evaluation's prompt. Launch fills the
@@ -53,9 +53,9 @@ The task prompt is an experimental variable. The receipt records its
 SHA-256 and source paths. An A/B that changes WeSearch or Sagent must
 keep this prompt fixed. The current WCXB prompt is
 [`prompts/wcxb.md`](prompts/wcxb.md). That benchmark session does not use
-the research-swarm campaign prompt. The Oscillator evaluation composes
-the shared research-swarm blocks, the Oscillator campaign block, and the
-WeSearch evaluation block. Launch downloads the declared native skills
+the research-swarm campaign prompt. The Oscillator evaluation renders the
+Oscillator campaign block first, then the shared research-swarm blocks and
+the WeSearch evaluation block. Launch downloads the declared native skills
 and provides them, with the Evalarium library skills, to Sagent.
 
 Sagent writes the verbatim page text to `wcxb-pages/<case_id>.txt` and

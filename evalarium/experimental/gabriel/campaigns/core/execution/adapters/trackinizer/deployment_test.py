@@ -25,6 +25,9 @@ if TYPE_CHECKING:
     from treekle import PlainTree
 
 
+_DEPLOYMENT_FIELDS: dict[int, dict[str, object]] = {}
+
+
 def _target(**fields: object) -> TrackinizerGraph:
     config = TrackinizerGraph.Config()
     config.name = "t"
@@ -40,7 +43,7 @@ def _target(**fields: object) -> TrackinizerGraph:
     target = config.make()
     for name, value in instance_fields.items():
         setattr(target, name, value)
-    target._deployment_fields = deployment_fields  # type: ignore[attr-defined]
+    _DEPLOYMENT_FIELDS[id(target)] = deployment_fields
     return target
 
 
@@ -89,7 +92,7 @@ def _deployment(
     isolate_datadir_per_run: bool = False,
 ) -> LocalTrackinizerDeployment:
     waits = waits or _AwaitServer()
-    flags = getattr(target, "_deployment_fields", {})
+    flags = _DEPLOYMENT_FIELDS.get(id(target), {})
     config = TrackinizerDeployment.Config()
     config.url = url or target.url
     config.start_server = start_server or bool(flags.get("start_server"))
@@ -440,7 +443,7 @@ def test_an_explicit_environment_is_used_as_is(
 @pytest.mark.parametrize(
     ("fields", "key_dir", "message"),
     [
-        ({"url": "http://h:1"}, False, "requires profile and URL"),
+        ({"url": "http://h:1"}, False, "requires a service key"),
         ({"profile": "p"}, False, "requires profile and URL"),
         ({"profile": "p", "url": "http://h:1"}, False, "requires a service key"),
         (

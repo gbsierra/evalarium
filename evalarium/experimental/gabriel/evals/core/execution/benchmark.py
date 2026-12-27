@@ -10,6 +10,7 @@ from configgle import Fig
 from treekle import PlainTree
 
 from evalarium.experimental.gabriel.benchmarks.core.execution.prepare import (
+    cases_for_benchmark_run,
     load_benchmark_from_config,
     panels_for_benchmark_run,
 )
@@ -23,6 +24,7 @@ from evalarium.experimental.gabriel.evals.core.execution.results import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
     from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
@@ -34,9 +36,11 @@ if TYPE_CHECKING:
         BenchmarkExecutor,
     )
     from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
+        BenchmarkCase,
+        PanelDefinition,
         ResolvedBenchmark,
     )
-    from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
         PreparedRun,
     )
 
@@ -44,11 +48,10 @@ if TYPE_CHECKING:
 class BenchmarkRunExecutor:
     """Execute a declared benchmark as an evaluation executor.
 
-    The benchmark definition is factual data loaded by Treekle-backed loaders;
-    panel adapters remain Configgle-injected building blocks owned by the
-    benchmark package. The adapter translates the resulting benchmark report
-    into the shared evaluation ``ExecutionResult`` without duplicating panel
-    execution or scoring logic.
+    The catalog recipe names a topic and panel bindings. The evaluation names
+    the panels and cases this run measures. This executor translates the
+    resulting benchmark report into the shared evaluation ``ExecutionResult``
+    without duplicating panel execution or scoring logic.
     """
 
     class Config(Fig["BenchmarkRunExecutor"]):
@@ -103,7 +106,7 @@ class BenchmarkRunExecutor:
                 self._run(benchmark, prepared_run, candidate or {})
                 for benchmark in self._benchmarks(prepared_run)
             ]
-        except Exception as error:  # noqa: BLE001 -- Any adapter failure becomes a failed result.
+        except Exception as error:  # noqa: BLE001 -- Any execution failure becomes a failed result.
             return ExecutionResult(
                 status="failed",
                 failure_reason=f"{type(error).__name__}: {error}",
@@ -138,54 +141,111 @@ class BenchmarkRunExecutor:
 
     def _run(
         self,
-        component: Benchmark,
+        benchmark: Benchmark,
         prepared_run: PreparedRun,
         candidate: Mapping[str, PlainTree],
     ) -> tuple[BenchmarkRun, Path]:
-        """Run one benchmark and write its report."""
-        definition, executors, evaluators, case_providers = _topic(component)
+        """Run one catalog benchmark and write its report."""
+        definition, executors, evaluators, case_providers = _benchmark(benchmark)
+        panels = panels_for_benchmark_run(definition, benchmark.panels)
+        runtime = {**dict(prepared_run.session_env), **dict(self.runtime)}
+        if benchmark.cases:
+            case_providers = _selected_cases(
+                panels,
+                case_providers,
+                benchmark.cases,
+                runtime,
+            )
         run = run_benchmark(
             definition,
             executors=executors,
             evaluators=evaluators,
             candidate=dict(candidate),
-            runtime={**dict(prepared_run.session_env), **dict(self.runtime)},
-            panels=panels_for_benchmark_run(component, definition),
+            runtime=runtime,
+            panels=panels,
             case_providers=case_providers,
         )
         return run, run.report.write(
             prepared_run.output_dir / f"benchmark_{definition.name}.json",
         )
 
-    def _benchmarks(self, prepared_run: PreparedRun) -> tuple[Benchmark, ...]:
-        """Return the named benchmarks this executor should run."""
+    def _benchmarks(
+        self,
+        prepared_run: PreparedRun,
+    ) -> tuple[Benchmark, ...]:
+        """Return the catalog benchmarks this executor should run."""
         if not prepared_run.benchmarks:
             raise ValueError(
                 "BenchmarkRunExecutor requires an evaluation benchmark",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
             )
-        return tuple(prepared_run.benchmarks.values())
+        return prepared_run.benchmarks
 
 
-def _topic(
-    topic: Benchmark,
+def _benchmark(
+    benchmark: Benchmark,
 ) -> tuple[
     ResolvedBenchmark,
     dict[str, BenchmarkExecutor],
     dict[str, BenchmarkEvaluator],
     dict[str, BenchmarkCaseProvider],
 ]:
-    """Load a benchmark with the panel adapters it injects."""
+    """Load a benchmark with the panel bindings it injects."""
     executors: dict[str, BenchmarkExecutor] = {}
     evaluators: dict[str, BenchmarkEvaluator] = {}
     case_providers: dict[str, BenchmarkCaseProvider] = {}
-    for identity, panel in topic.panels.items():
+    for identity, panel in benchmark.panel_bindings.items():
         if panel.executor is not None:
             executors[identity] = panel.executor
         if panel.evaluator is not None:
             evaluators[identity] = panel.evaluator
         if panel.case_provider is not None:
             case_providers[identity] = panel.case_provider
-    return load_benchmark_from_config(topic), executors, evaluators, case_providers
+    return load_benchmark_from_config(benchmark), executors, evaluators, case_providers
+
+
+def _selected_cases(
+    panels: tuple[PanelDefinition, ...],
+    case_providers: Mapping[str, BenchmarkCaseProvider],
+    selected_cases: tuple[str, ...],
+    runtime: Mapping[str, object],
+) -> dict[str, BenchmarkCaseProvider]:
+    """Load every selected panel's cases, then keep the named case IDs."""
+    loaded: dict[str, tuple[BenchmarkCase, ...]] = {}
+    for panel in panels:
+        provider = case_providers.get(panel.identity) or case_providers.get(panel.name)
+        cases = (
+            panel.cases
+            if provider is None
+            else tuple(provider.cases(panel=panel, runtime=runtime))
+        )
+        loaded[panel.identity] = cases
+    cases_for_benchmark_run(
+        (case for cases in loaded.values() for case in cases),
+        selected_cases,
+    )
+    wanted = set(selected_cases)
+    return {
+        identity: _LoadedCases(
+            tuple(case for case in cases if case.case_id in wanted),
+        )
+        for identity, cases in loaded.items()
+    }
+
+
+class _LoadedCases:
+    """Return cases already loaded and sliced for this evaluation."""
+
+    def __init__(self, cases: tuple[BenchmarkCase, ...]) -> None:
+        self._cases = cases
+
+    def cases(
+        self,
+        *,
+        panel: PanelDefinition,
+        runtime: Mapping[str, object],
+    ) -> Iterable[BenchmarkCase]:
+        del panel, runtime
+        return self._cases
 
 
 __all__ = ["BenchmarkRunExecutor"]

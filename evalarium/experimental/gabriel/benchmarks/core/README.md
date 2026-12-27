@@ -1,8 +1,8 @@
 # Benchmark core
 
 `benchmarks.core` is the domain-neutral measurement library shared by every
-benchmark family. Catalog packages bind native adapters. Evaluation launch
-runs a bound benchmark through `BenchmarkRunExecutor`.
+benchmark family. Catalog packages bind panel executors and evaluators.
+Evaluation launch runs a bound benchmark through `BenchmarkRunExecutor`.
 
 It must not import campaign runtimes or a concrete benchmark family.
 Large datasets, indexes, traces, and run outputs remain outside Git. Core
@@ -12,13 +12,13 @@ declares and verifies them; it never downloads data implicitly.
 
 | Path | Responsibility |
 | --- | --- |
-| [`definition/benchmark.py`](definition/benchmark.py) | Configgle recipe: facts path, suite, selected panels, and panel adapters |
+| [`definition/benchmark.py`](definition/benchmark.py) | Configgle recipe: topic file and panel bindings |
 | [`manifest/facts.py`](manifest/facts.py) | Resolved facts: topic, category, panel, case, suite, provenance |
-| [`manifest/loaders.py`](manifest/loaders.py) | Load `facts.json` and `cases.json` into those facts |
+| [`manifest/loaders.py`](manifest/loaders.py) | Load `topic.json` and `cases.json` into those facts |
 | [`manifest/manifests.py`](manifest/manifests.py) | Case-manifest provenance checks |
 | [`execution/contracts.py`](execution/contracts.py) | Panel executor, evaluator, and case-provider protocols, plus case results |
 | [`execution/providers.py`](execution/providers.py) | `ManifestCaseProvider` |
-| [`execution/prepare.py`](execution/prepare.py) | Load a made recipe and select the panels to run |
+| [`execution/prepare.py`](execution/prepare.py) | Load a made recipe and apply the evaluation's panel and case slice |
 | [`execution/runner.py`](execution/runner.py) | Run the selected panels and collect case results |
 | [`execution/report.py`](execution/report.py) | Aggregate case results into `BenchmarkReport` |
 
@@ -32,10 +32,11 @@ Repo
             └── Case
 ```
 
-The factual hierarchy lives in `facts.json` under categories and is loaded
+The factual hierarchy lives in `topic.json` under categories and is loaded
 into `ResolvedBenchmark`. Categories own the panels.
 `ResolvedBenchmark.panels` is that category panel list. `Benchmark.Config`
-names that manifest, selects a suite or panels, and injects panel adapters.
+names that topic file and injects panel bindings. An evaluation may then
+name the panels and cases it measures.
 The repository owner is the `repo` field on the factual benchmark.
 
 `PanelDefinition.cases` holds executable cases when they are already

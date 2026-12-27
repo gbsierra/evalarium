@@ -143,7 +143,7 @@ class BenchmarkCategory:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkCase:
-    """Stable case identity; payloads remain owned by the panel adapter."""
+    """Stable case identity; payloads remain owned by the panel executor."""
 
     case_id: str
     panel: str

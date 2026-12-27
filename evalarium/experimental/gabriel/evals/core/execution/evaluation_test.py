@@ -269,7 +269,7 @@ def test_validation_does_not_execute() -> None:
 def test_benchmark_evaluation_runs_without_a_campaign_executor(tmp_path: Path) -> None:
     config = Evaluation.Config()
     config.name = "bench"
-    config.benchmarks["example"] = Benchmark.Config()
+    config.benchmarks = (Benchmark.Config(),)
     executor = BenchmarkRunExecutor.Config()
     executor.dry_run = True
     config.executor = executor
@@ -285,7 +285,7 @@ def _write(path: Path, value: object) -> Path:
     return path
 
 
-def _measured_benchmark(tmp_path: Path, *, fail: bool = False) -> Benchmark.Config:
+def _measured_topic(tmp_path: Path, *, fail: bool = False) -> Benchmark.Config:
     facts_path = _write(
         tmp_path / "benchmark.json",
         {
@@ -324,11 +324,11 @@ def _measured_benchmark(tmp_path: Path, *, fail: bool = False) -> Benchmark.Conf
     other = Panel.Config()
     other.executor = other_executor
     other.evaluator = FakePanelEvaluator.Config()
-    benchmark = Benchmark.Config()
-    benchmark.facts = facts_path
-    benchmark.panels["example/panel"] = panel
-    benchmark.panels["example/other"] = other
-    return benchmark
+    topic = Benchmark.Config()
+    topic.topic = facts_path
+    topic.panel_bindings["example/panel"] = panel
+    topic.panel_bindings["example/other"] = other
+    return topic
 
 
 def test_evaluation_launches_sagent_without_a_campaign_then_scores_benchmarks(
@@ -336,7 +336,7 @@ def test_evaluation_launches_sagent_without_a_campaign_then_scores_benchmarks(
 ) -> None:
     config = Evaluation.Config()
     config.name = "task"
-    config.benchmarks["example"] = _measured_benchmark(tmp_path)
+    config.benchmarks = (_measured_topic(tmp_path),)
     config.executor = NoOpExecutor.Config()
     receipt = run_evaluation(
         Evaluation(config, output_dir=tmp_path),
@@ -350,7 +350,7 @@ def test_evaluation_runs_declared_campaigns_then_benchmarks(tmp_path: Path) -> N
     config = Evaluation.Config()
     config.name = "combo"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
-    config.benchmarks["example"] = _measured_benchmark(tmp_path)
+    config.benchmarks = (_measured_topic(tmp_path),)
     config.executor = NoOpExecutor.Config()
     receipt = run_evaluation(
         Evaluation(config, output_dir=tmp_path),
@@ -365,9 +365,9 @@ def test_evaluation_panel_selection_applies_with_a_campaign_executor(
     config = Evaluation.Config()
     config.name = "combo-live"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
-    benchmark = _measured_benchmark(tmp_path)
-    benchmark.selected_panels = ("other",)
-    config.benchmarks["example"] = benchmark
+    topic = _measured_topic(tmp_path)
+    topic.panels = ("other",)
+    config.benchmarks = (topic,)
     executor = NoOpExecutor.Config()
     executor.status = "complete"
     config.executor = executor
@@ -389,9 +389,9 @@ def test_merged_campaign_and_benchmark_keep_a_failed_benchmark(
     config = Evaluation.Config()
     config.name = "combo-fail"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
-    benchmark = _measured_benchmark(tmp_path)
-    benchmark.selected_panels = ("missing",)
-    config.benchmarks["example"] = benchmark
+    topic = _measured_topic(tmp_path)
+    topic.panels = ("missing",)
+    config.benchmarks = (topic,)
     config.executor = NoOpExecutor.Config()
     receipt = run_evaluation(
         Evaluation(config, output_dir=tmp_path),
@@ -406,7 +406,7 @@ def test_merged_campaign_and_benchmark_keep_an_incomplete_benchmark(
     config = Evaluation.Config()
     config.name = "combo-incomplete"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
-    config.benchmarks["example"] = _measured_benchmark(tmp_path, fail=True)
+    config.benchmarks = (_measured_topic(tmp_path, fail=True),)
     config.executor = NoOpExecutor.Config()
     receipt = run_evaluation(
         Evaluation(config, output_dir=tmp_path),
@@ -443,7 +443,7 @@ _PHASE_EVENTS: list[str] = []
 
 
 class _FakeTrackinizerAdapter:
-    """Trackinizer adapter fake that records requested phases in call order."""
+    """Trackinizer adapter fake that records lifecycle steps in call order."""
 
     class Config(Fig["_FakeTrackinizerAdapter"]):
         pass
@@ -487,23 +487,44 @@ def test_evaluation_builds_trackinizer_adapter_for_a_sagent_graph(
     assert no_graph.trackinizer_adapter is None
 
 
-def test_evaluation_runs_injected_trackinizer_phases_in_order(tmp_path: Path) -> None:
+def test_evaluation_runs_trackinizer_lifecycle_in_order(tmp_path: Path) -> None:
     _PHASE_EVENTS.clear()
-    config = _config("trackinizer-phases")
+    config = _config("trackinizer-lifecycle")
     runtime = config.runtime
     assert isinstance(runtime, EvaluationRuntime.Config)
     trackinizer = runtime.trackinizer
     assert isinstance(trackinizer, Trackinizer.Config)
     trackinizer.adapter_factory = _FakeTrackinizerAdapter.Config()
-    trackinizer.phases = (
-        "preflight",
-        "prepare",
-        "restore",
-        "inspect",
-        "collect_artifacts",
+
+    run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="trackinizer-lifecycle",
     )
 
-    run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="trackinizer-phases")
+    assert _PHASE_EVENTS == [
+        "preflight",
+        "prepare",
+        "inspect",
+        "collect_artifacts",
+    ]
+
+
+def test_evaluation_restores_trackinizer_when_initial_export_is_set(
+    tmp_path: Path,
+) -> None:
+    _PHASE_EVENTS.clear()
+    config = _config("trackinizer-restore")
+    runtime = config.runtime
+    assert isinstance(runtime, EvaluationRuntime.Config)
+    trackinizer = runtime.trackinizer
+    assert isinstance(trackinizer, Trackinizer.Config)
+    trackinizer.adapter_factory = _FakeTrackinizerAdapter.Config()
+    trackinizer.initial_export = tmp_path / "seed.jsonl"
+
+    run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="trackinizer-restore",
+    )
 
     assert _PHASE_EVENTS == [
         "preflight",

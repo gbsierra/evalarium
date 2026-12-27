@@ -19,7 +19,6 @@ from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
     checkout_revision,
 )
 from evalarium.experimental.gabriel.evals.core.execution.prepared_run import (
-    PreparedRun,
     prepare_run,
     render_evaluation_prompt,
 )
@@ -28,6 +27,7 @@ from evalarium.experimental.gabriel.evals.core.execution.results import (
 )
 from evalarium.experimental.gabriel.evals.core.execution.trackinizer_phases import (
     run_trackinizer_phases,
+    trackinizer_lifecycle,
 )
 
 
@@ -39,11 +39,14 @@ if TYPE_CHECKING:
     from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
         RunReceipt,
     )
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+        PreparedRun,
+    )
 
 
 def render_prompt(evaluation: Evaluation) -> tuple[str, tuple[str, ...], str | None]:
     """Compose the ordered prompt sources and hash them."""
-    return render_evaluation_prompt(evaluation.prompt)
+    return render_evaluation_prompt(evaluation.prompt, evaluation.campaigns)
 
 
 def validate_evaluation(
@@ -55,6 +58,99 @@ def validate_evaluation(
     base = config.finalized()
     evaluation = Evaluation(base, output_dir=output_dir)
     return prepare_run(evaluation, run_id=f"validate-{evaluation.name}")
+
+
+def run_evaluation(
+    evaluation: Evaluation,
+    *,
+    run_id: str | None = None,
+    output_dir: Path | None = None,
+) -> RunReceipt:
+    """Execute the configured evaluation and emit a standard receipt.
+
+    Args:
+      evaluation: The made evaluation definition.
+      run_id: The run; generated from the evaluation when not given.
+      output_dir: Directory to write the local receipt.
+
+    Returns:
+      receipt: The run's local control record, its provenance holding
+        config hashes and prompt and skill digests; also written to the
+        output directory when one is set.
+
+    """
+    if evaluation.launches_sagent and evaluation.executor is None:
+        raise ValueError(
+            "run_evaluation() requires an executor when it starts Sagent; "
+            "use validate_evaluation() to inspect a configuration without "
+            "executing it",
+        )
+    resolved_run_id = run_id or f"{evaluation.name}-{uuid.uuid4().hex[:8]}"
+    native_revisions = {
+        owner: revision
+        for owner, repository in evaluation.runtime.repositories.items()
+        if (revision := checkout_revision(repository)) is not None
+    }
+    effective_output_dir = output_dir or evaluation.output_dir
+    prepared_run = prepare_run(
+        evaluation,
+        run_id=resolved_run_id,
+        native_revisions=native_revisions,
+        output_dir=effective_output_dir,
+    )
+    pre: tuple[str, ...] = ()
+    post: tuple[str, ...] = ()
+    if evaluation.trackinizer_adapter is not None:
+        pre, post = trackinizer_lifecycle(
+            initial_export=evaluation.runtime.trackinizer.initial_export,
+        )
+    evidence_dir = prepared_run.output_dir / "trackinizer"
+    trackinizer_evidence = run_trackinizer_phases(
+        evaluation.trackinizer_adapter,
+        pre,
+        evidence_dir=evidence_dir,
+    )
+    try:
+        execution = _execute_declared(evaluation, prepared_run)
+    finally:
+        trackinizer_evidence.update(
+            run_trackinizer_phases(
+                evaluation.trackinizer_adapter,
+                post,
+                evidence_dir=evidence_dir,
+            ),
+        )
+    collected_artifacts = trackinizer_evidence.get("collect_artifacts")
+    if collected_artifacts is not None:
+        execution = replace(
+            execution,
+            artifacts={
+                **execution.artifacts,
+                **collected_artifacts,
+            },
+        )
+    collected = (
+        execution
+        if evaluation.collector is None
+        else evaluation.collector.collect(
+            execution,
+            run_id=resolved_run_id,
+        )
+    )
+    return _finalize_receipt(
+        evaluation,
+        prepared_run,
+        collected,
+        run_id=resolved_run_id,
+        output_dir=effective_output_dir,
+    )
+
+
+__all__ = [
+    "render_prompt",
+    "run_evaluation",
+    "validate_evaluation",
+]
 
 
 def _merge_results(
@@ -221,95 +317,3 @@ def _execute_declared(
         benchmark_result,
         run_id=prepared_run.run_id,
     )
-
-
-def run_evaluation(
-    evaluation: Evaluation,
-    *,
-    run_id: str | None = None,
-    output_dir: Path | None = None,
-) -> RunReceipt:
-    """Execute the configured evaluation and emit a standard receipt.
-
-    Args:
-      evaluation: The made evaluation definition.
-      run_id: The run; generated from the evaluation when not given.
-      output_dir: Directory to write the local receipt.
-
-    Returns:
-      receipt: The run's local control record, its provenance holding
-        config hashes and prompt and skill digests; also written to the
-        output directory when one is set.
-
-    """
-    if evaluation.launches_sagent and evaluation.executor is None:
-        raise ValueError(
-            "run_evaluation() requires an executor when it starts Sagent; "
-            "use validate_evaluation() to inspect a configuration without "
-            "executing it",
-        )
-    resolved_run_id = run_id or f"{evaluation.name}-{uuid.uuid4().hex[:8]}"
-    native_revisions = {
-        owner: revision
-        for owner, repository in evaluation.runtime.repositories.items()
-        if (revision := checkout_revision(repository)) is not None
-    }
-    effective_output_dir = output_dir or evaluation.output_dir
-    prepared_run = prepare_run(
-        evaluation,
-        run_id=resolved_run_id,
-        native_revisions=native_revisions,
-        output_dir=effective_output_dir,
-    )
-    phases = evaluation.runtime.trackinizer.phases
-    pre = tuple(
-        phase for phase in phases if phase in {"preflight", "prepare", "restore"}
-    )
-    post = tuple(phase for phase in phases if phase not in pre)
-    evidence_dir = prepared_run.output_dir / "trackinizer"
-    trackinizer_evidence = run_trackinizer_phases(
-        evaluation.trackinizer_adapter,
-        pre,
-        evidence_dir=evidence_dir,
-    )
-    try:
-        execution = _execute_declared(evaluation, prepared_run)
-    finally:
-        trackinizer_evidence.update(
-            run_trackinizer_phases(
-                evaluation.trackinizer_adapter,
-                post,
-                evidence_dir=evidence_dir,
-            ),
-        )
-    collected_artifacts = trackinizer_evidence.get("collect_artifacts")
-    if collected_artifacts is not None:
-        execution = replace(
-            execution,
-            artifacts={
-                **execution.artifacts,
-                **collected_artifacts,
-            },
-        )
-    collected = (
-        execution
-        if evaluation.collector is None
-        else evaluation.collector.collect(
-            execution,
-            run_id=resolved_run_id,
-        )
-    )
-    return _finalize_receipt(
-        evaluation,
-        prepared_run,
-        collected,
-        run_id=resolved_run_id,
-        output_dir=effective_output_dir,
-    )
-
-
-__all__ = [
-    "render_prompt",
-    "run_evaluation",
-    "validate_evaluation",
-]

@@ -71,7 +71,7 @@ def _nearest_provenance_manifest(start: Path) -> Path | None:
         provenance = directory / "provenance.json"
         if provenance.is_file():
             return provenance
-        facts = directory / "facts.json"
+        facts = directory / "topic.json"
         if facts.is_file() and _facts_have_provenance(facts):
             return facts
     return None

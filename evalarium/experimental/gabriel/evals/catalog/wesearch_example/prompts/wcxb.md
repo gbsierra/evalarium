@@ -8,15 +8,14 @@ that declared page.
 
 The session environment provides:
 
-- `WESEARCH_CASE_IDS` — comma-separated WCXB case IDs
-- `WESEARCH_QUESTIONS_PATH` — solver-visible questions file with URLs and
-  no gold text
+- `WESEARCH_QUESTIONS_PATH` — solver-visible questions file with case IDs,
+  URLs, and no gold text
 - `WESEARCH_RESULT_DIR` — directory for one result text file and one
   metadata JSON file per case
 
-Read only that questions file. Do not read WCXB gold, local HTML dumps, or
-any other evaluator-only asset. Do not invent page text. If a live page
-does not load, abstain on that case.
+Read only that questions file. Take each `case_id` from that file. Do not
+read WCXB gold, local HTML dumps, or any other evaluator-only asset. Do
+not invent page text. If a live page does not load, abstain on that case.
 
 If `WebFetch` says lines were omitted, recover the full page text with
 another Sagent tool before copying. Do not invent the omitted lines.

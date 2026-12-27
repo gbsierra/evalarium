@@ -128,7 +128,7 @@ def _write(path: Path, data: PlainTree) -> Path:
     return path
 
 
-def _benchmark(tmp_path: Path, name: str = "example") -> Benchmark.Config:
+def _topic(tmp_path: Path, name: str = "example") -> Benchmark.Config:
     """Create a real Configgle topic backed by a factual benchmark manifest."""
     facts_path = _write(
         tmp_path / f"{name}-benchmark.json",
@@ -166,11 +166,11 @@ def _benchmark(tmp_path: Path, name: str = "example") -> Benchmark.Config:
     other.executor = FakePanelExecutor.Config()
     other.evaluator = FakePanelEvaluator.Config()
 
-    benchmark = Benchmark.Config()
-    benchmark.facts = facts_path
-    benchmark.panels[f"{name}/panel"] = panel
-    benchmark.panels[f"{name}/other"] = other
-    return benchmark
+    topic = Benchmark.Config()
+    topic.topic = facts_path
+    topic.panel_bindings[f"{name}/panel"] = panel
+    topic.panel_bindings[f"{name}/other"] = other
+    return topic
 
 
 def _executor(**fields: object) -> BenchmarkRunExecutor.Config:
@@ -185,14 +185,14 @@ def _evaluation(
     executor: BenchmarkRunExecutor.Config,
     *,
     benchmark: Benchmark.Config | None = None,
-    benchmark_name: str = "example",
-    benchmarks: dict[str, Benchmark.Config] | None = None,
+    benchmarks: tuple[Benchmark.Config, ...] = (),
 ) -> Evaluation:
     config = Evaluation.Config()
     config.name = "bench-eval"
+    attached = list(benchmarks)
     if benchmark is not None:
-        config.benchmarks[benchmark_name] = benchmark
-    config.benchmarks.update(benchmarks or {})
+        attached.append(benchmark)
+    config.benchmarks = tuple(attached)
     config.executor = executor
     executor.runtime.setdefault("mode", "test")
     evaluation = config.make()
@@ -209,7 +209,7 @@ def test_a_named_benchmark_runs_its_panels(tmp_path: Path) -> None:
     run = _evaluation(
         tmp_path,
         _executor(runtime={"knob": 2}),
-        benchmark=_benchmark(tmp_path),
+        benchmark=_topic(tmp_path),
     )
 
     result = _executes(run).execute(
@@ -235,7 +235,7 @@ def test_a_named_benchmark_runs_its_panels(tmp_path: Path) -> None:
 
 
 def test_candidate_context_reaches_panels(tmp_path: Path) -> None:
-    run = _evaluation(tmp_path, _executor(), benchmark=_benchmark(tmp_path))
+    run = _evaluation(tmp_path, _executor(), benchmark=_topic(tmp_path))
     prepared_run = prepare_run(run, run_id="planned")
 
     result = _executes(run).execute(
@@ -252,7 +252,7 @@ def test_all_named_benchmarks_run(tmp_path: Path) -> None:
     run = _evaluation(
         tmp_path,
         _executor(),
-        benchmarks={name: _benchmark(tmp_path, name) for name in ("first", "second")},
+        benchmarks=tuple(_topic(tmp_path, name) for name in ("first", "second")),
     )
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
@@ -266,7 +266,7 @@ def test_one_named_benchmark_can_be_selected(tmp_path: Path) -> None:
     run = _evaluation(
         tmp_path,
         _executor(),
-        benchmarks={"second": _benchmark(tmp_path, "second")},
+        benchmarks=(_topic(tmp_path, "second"),),
     )
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
@@ -275,12 +275,12 @@ def test_one_named_benchmark_can_be_selected(tmp_path: Path) -> None:
 
 
 def test_selected_panels_are_executed(tmp_path: Path) -> None:
-    benchmark = _benchmark(tmp_path)
-    benchmark.selected_panels = ("other",)
+    topic = _topic(tmp_path)
+    topic.panels = ("other",)
     run = _evaluation(
         tmp_path,
         _executor(),
-        benchmark=benchmark,
+        benchmark=topic,
     )
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
@@ -298,15 +298,50 @@ def test_empty_benchmark_definition_fails_the_run(tmp_path: Path) -> None:
         tmp_path,
         _executor(),
         benchmark=Benchmark.Config(),
-        benchmark_name="empty",
     )
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
     assert result.status == "failed"
-    assert "factual manifest" in (result.failure_reason or "")
+    assert "topic file" in (result.failure_reason or "")
+
+
+def test_selected_cases_are_executed(tmp_path: Path) -> None:
+    topic = _topic(tmp_path)
+    topic.cases = ("provided",)
+    run = _evaluation(
+        tmp_path,
+        _executor(),
+        benchmark=topic,
+    )
+
+    result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
+
+    assert result.status == "complete"
+    assert result.diagnostics["expected_cases"] == 1
+
+
+def test_an_unknown_case_fails_the_run(tmp_path: Path) -> None:
+    topic = _topic(tmp_path)
+    topic.cases = ("missing",)
+    run = _evaluation(
+        tmp_path,
+        _executor(),
+        benchmark=topic,
+    )
+
+    result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
+
+    assert result.status == "failed"
+    assert "unknown benchmark cases: missing" in (result.failure_reason or "")
 
 
 def test_an_evaluation_without_benchmarks_fails_the_run(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="at least one campaign or benchmark"):
         _evaluation(tmp_path, _executor())
+
+
+if __name__ == "__main__":
+    from evalarium.lib.testing.runner import test_main
+
+    test_main(__file__)

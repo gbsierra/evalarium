@@ -17,7 +17,7 @@ below support that campaign boundary and preserve native ownership.
 - `knowop/run.py` sequences launch retry, first prompt, wait, and timeout stop.
 - `trackinizer/send.py` delivers the first session prompt through `trax send`.
 - `trackinizer/environment.py` coordinates Trackinizer setup, inspection,
-  restoration, and artifact collection when an evaluation requests those phases.
+  restoration, and artifact collection for a Sagent evaluation that names a graph.
 - `trackinizer/deployment.py` starts and stops the local Trackinizer process.
 
 Native implementations remain in their owning repositories. Evaluation-specific

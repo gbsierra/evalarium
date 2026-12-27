@@ -1,7 +1,7 @@
 # Benchmark catalog
 
 This directory contains concrete benchmark suites. Each suite owns its cases,
-native integrations, and benchmark-specific reporting.
+panel executors and evaluators, and benchmark-specific reporting.
 
 - `wesearch/` — WeSearch extraction and Sagent WCXB live-page measurement.
 

@@ -22,7 +22,7 @@ tells Sagent how to use it. The evaluation owns the research problem.
 | [`execution/prepared_run.py`](execution/prepared_run.py) | Helpers that build one `PreparedRun` |
 | [`execution/benchmark.py`](execution/benchmark.py) | `BenchmarkRunExecutor` (runs a benchmark via `benchmarks.core.run_benchmark()`) |
 | [`execution/results.py`](execution/results.py) | Receipt conversion for `ExecutionResult` |
-| [`execution/trackinizer_phases.py`](execution/trackinizer_phases.py) | Trackinizer phases requested around a Sagent run |
+| [`execution/trackinizer_phases.py`](execution/trackinizer_phases.py) | Trackinizer lifecycle around a Sagent run |
 | [`execution/local_apply.py`](execution/local_apply.py) | Per-evaluation local runtime path overlay |
 | [`execution/native_runtime.py`](execution/native_runtime.py) | Git revision and capability checks |
 | [`evidence/`](evidence/) | `RunReceipt`, `CandidateManifest`, `EvaluationExecution`, and `EvaluationRun` |
@@ -32,13 +32,16 @@ tells Sagent how to use it. The evaluation owns the research problem.
 
 - **Declared pieces:** `run_evaluation()` executes the campaigns and
   benchmarks named on the evaluation config, then records one receipt.
-- **Campaign backend:** a campaign evaluation injects the campaign executor.
+- **Campaign backend:** a campaign evaluation uses KnowOp when `executor` is empty.
 - **Benchmark measurement:** a declared benchmark is run through
-  `BenchmarkRunExecutor`. `benchmarks.core.execution.prepare` loads the
-  recipe and selects suite or panels; `run_benchmark()` then measures them.
-- **Trackinizer phases:** a Sagent evaluation may request Trackinizer
-  phases. `prepare_run()` builds the Trackinizer adapter and
-  `run_evaluation()` runs those phases.
+  `BenchmarkRunExecutor`. The evaluation attaches a catalog `Benchmark`.
+  `benchmarks.core.execution.prepare` loads that benchmark; the evaluation
+  may name the panels and cases to measure; `run_benchmark()` then
+  measures that slice.
+- **Trackinizer lifecycle:** a Sagent evaluation that names a Trackinizer
+  graph runs the standard lifecycle. `prepare_run()` builds the
+  Trackinizer adapter and `run_evaluation()` runs preflight, prepare,
+  restore when `initial_export` is set, inspect, and collect_artifacts.
 - **One experiment per run:** Each invocation executes one complete evaluation;
   receipts preserve all emitted metrics for later comparison.
 

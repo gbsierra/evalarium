@@ -1,4 +1,4 @@
-"""Native WeSearch library adapters for WebMainBench extraction.
+"""Native WeSearch library executor and evaluator for WebMainBench extraction.
 
 The executor calls current ``wesearch.fetch.html_to_text.html_to_text``.
 It does not launch Sagent or KnowOp.
@@ -59,7 +59,18 @@ class WebMainBenchExecutor:
         candidate: Mapping[str, Any],
         runtime: Mapping[str, Any],
     ) -> BenchmarkExecutionResult:
-        """Run declared WebMainBench cases against the local WeSearch library."""
+        """Run declared WebMainBench cases against the local WeSearch library.
+
+        Args:
+          panel: The panel to execute.
+          cases: Its selected cases.
+          candidate: The system under test.
+          runtime: Run-wide settings.
+
+        Returns:
+          execution: The native output, before scoring.
+
+        """
         del candidate
         if not cases:
             return BenchmarkExecutionResult(
@@ -147,7 +158,17 @@ class WebMainBenchEvaluator:
         cases: tuple[BenchmarkCase, ...],
         execution: BenchmarkExecutionResult,
     ) -> tuple[CaseEvaluationResult, ...]:
-        """Score native extraction rows without inventing aggregate metrics."""
+        """Score native extraction rows without inventing aggregate metrics.
+
+        Args:
+          panel: The executed panel.
+          cases: Its selected cases.
+          execution: The panel's native output.
+
+        Returns:
+          results: One result per case.
+
+        """
         report = execution.output if isinstance(execution.output, Mapping) else {}
         rows = report.get("cases", ()) if isinstance(report, Mapping) else ()
         by_id = {
@@ -203,7 +224,7 @@ def _extract_cases(
     *,
     extractor: str,
 ) -> list[dict[str, Any]]:
-    from wesearch.fetch.html_to_text import html_to_text  # noqa: PLC0415
+    from wesearch.fetch.html_to_text import html_to_text  # noqa: PLC0415 -- WeSearch is resolved onto the path at run time.
 
     wanted = {case.case_id for case in cases}
     gold = {
@@ -217,12 +238,15 @@ def _extract_cases(
         if case_id not in wanted:
             continue
         html = str(row.get("clean_html") or "")
-        if extractor not in {"html2text", "trafilatura", "raw", "markdownify"}:
-            raise ValueError(f"unsupported extractor: {extractor}")
+        match extractor:
+            case "html2text" | "trafilatura" | "raw" | "markdownify":
+                selected = extractor
+            case _:
+                raise ValueError(f"unsupported extractor: {extractor}")
         predicted = html_to_text(
             html,
             url=str(row.get("url") or ""),
-            extractor=extractor,  # type: ignore[arg-type]
+            extractor=selected,
         )
         reference = gold.get(case_id, "")
         rows.append(

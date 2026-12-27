@@ -59,9 +59,7 @@ class PreparedRun:
     )
     sagent: SagentModel = field(default_factory=lambda: SagentModel.Config().make())
     skills: tuple[str, ...] = ()
-    benchmarks: Mapping[str, Benchmark] = field(
-        default_factory=dict[str, Benchmark],
-    )
+    benchmarks: tuple[Benchmark, ...] = ()
 
     @property
     def primary_campaign(self) -> Campaign | None:
@@ -74,7 +72,7 @@ class ExecutionResult:
     """Native outcome before the shared pipeline adds execution provenance.
 
     This object has no scientific meaning. Metrics are opaque values supplied
-    by the owning eval or native adapter.
+    by the owning eval or panel evaluator.
     """
 
     status: str

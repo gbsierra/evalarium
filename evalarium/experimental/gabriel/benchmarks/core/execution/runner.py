@@ -1,9 +1,10 @@
 """Domain-neutral orchestration for executing a declared benchmark.
 
-The runner owns lifecycle, identity, and failure normalization.  Panel adapters
-own all domain-specific execution and scoring.  No synthetic executor is part
-of this package; tests and benchmark packages provide real adapters or
-deterministic fixture adapters at the boundary.
+The runner owns lifecycle, identity, and failure normalization.  Panel
+executors and evaluators own all domain-specific execution and scoring.  No
+synthetic executor is part of this package; tests and benchmark packages
+provide real executors and evaluators or deterministic fixtures at the
+boundary.
 """
 
 from __future__ import annotations
@@ -58,10 +59,11 @@ def run_benchmark(
 ) -> BenchmarkRun:
     """Execute all selected panel cases and produce a deterministic report.
 
-    Adapters are looked up by qualified panel identity, then by the local panel
-    name, so benchmark packages can share names across categories without
-    importing native systems into the core. An adapter exception becomes an
-    invalid result for each affected case rather than aborting the run.
+    Executors and evaluators are looked up by qualified panel identity, then by
+    the local panel name, so benchmark packages can share names across
+    categories without importing native systems into the core. An executor or
+    evaluator exception becomes an invalid result for each affected case rather
+    than aborting the run.
 
     Args:
       definition: The benchmark to run.
@@ -124,7 +126,7 @@ def _run_panel(
     candidate: Mapping[str, object],
     runtime: Mapping[str, object],
 ) -> list[CaseEvaluationResult]:
-    """Run one panel's selected cases through its adapters."""
+    """Run one panel's selected cases through its executor and evaluator."""
     if executor is None or evaluator is None:
         missing: list[str] = []
         if executor is None:
@@ -147,7 +149,7 @@ def _run_panel(
         for result in scored:
             _require(result, CaseEvaluationResult, "evaluator")
         by_case = _by_case(scored)
-    except Exception as error:  # noqa: BLE001 -- An adapter failure fails its cases.
+    except Exception as error:  # noqa: BLE001 -- An executor or evaluator failure fails its cases.
         return [_failed_result(definition, panel, case, str(error)) for case in cases]
     return [
         _with_panel_identity(by_case[case.case_id], panel)
@@ -173,17 +175,17 @@ def _by_case(scored: Iterable[CaseEvaluationResult]) -> dict[str, CaseEvaluation
     return by_case
 
 
-def _require(value: object, kind: type, adapter: str) -> None:
-    """Reject an adapter's return value of the wrong type."""
+def _require(value: object, kind: type, name: str) -> None:
+    """Reject an executor or evaluator return value of the wrong type."""
     if not isinstance(value, kind):
-        raise TypeError(f"{adapter} must return {kind.__name__}")
+        raise TypeError(f"{name} must return {kind.__name__}")
 
 
 def _with_panel_identity(
     result: CaseEvaluationResult,
     panel: PanelDefinition,
 ) -> CaseEvaluationResult:
-    """Apply the qualified panel identity and provenance to adapter output."""
+    """Apply the qualified panel identity and provenance to evaluator output."""
     if result.panel == panel.identity:
         return result
     return replace(
@@ -202,7 +204,7 @@ def _failed_result(
     case: BenchmarkCase,
     reason: str,
 ) -> CaseEvaluationResult:
-    """Return an invalid result for a case its adapters could not score."""
+    """Return an invalid result for a case that could not be scored."""
     return CaseEvaluationResult(
         benchmark=definition.name,
         panel=panel.identity,
@@ -212,7 +214,7 @@ def _failed_result(
         validity="invalid",
         provenance={"panel_provenance_refs": panel.provenance_refs},
         failure_reason=reason
-        or "adapter failure",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        or "panel execution failure",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
     )
 
 

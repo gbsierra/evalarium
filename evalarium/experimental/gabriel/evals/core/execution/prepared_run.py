@@ -46,14 +46,16 @@ if TYPE_CHECKING:
 
 def render_evaluation_prompt(
     prompt: Prompt | None,
+    campaigns: Mapping[str, Campaign] | None = None,
 ) -> tuple[str, tuple[str, ...], str | None]:
     """Compose the ordered prompt sources and hash them.
 
-    The evaluation prompt is the complete session prompt. A missing file is
-    skipped.
+    Campaign prompt blocks render first, then the evaluation prompt. A missing
+    file is skipped.
 
     Args:
       prompt: The evaluation prompt, if one is declared.
+      campaigns: Made campaigns whose prompt blocks precede the evaluation.
 
     Returns:
       rendered: The composed prompt.
@@ -61,9 +63,10 @@ def render_evaluation_prompt(
       digest: Its SHA-256 digest, or ``None`` when empty.
 
     """
-    if prompt is None:
-        return "", (), None
-    rendered, sources = render_prompts(prompt)
+    rendered, sources = render_prompts(
+        *(campaign.prompt for campaign in (campaigns or {}).values()),
+        prompt,
+    )
     if not rendered:
         return "", (), None
     return (
@@ -156,10 +159,10 @@ def build_prepared_run(
     knowop: KnowOpSession | None = None,
     sagent: SagentModel | None = None,
     skills: tuple[str, ...] = (),
-    benchmarks: Mapping[str, Benchmark] | None = None,
+    benchmarks: tuple[Benchmark, ...] = (),
     session_paths: Mapping[str, str] | None = None,
 ) -> PreparedRun:
-    """Build the prepared run shared by Trackinizer phases and the executor.
+    """Build the prepared run shared by the Trackinizer lifecycle and the executor.
 
     Args:
       name: The evaluation name.
@@ -178,7 +181,7 @@ def build_prepared_run(
       knowop: KnowOp session settings. Defaults to ``runtime.knowop``.
       sagent: Sagent model settings. Defaults to ``runtime.sagent``.
       skills: Native skill names provided to the session.
-      benchmarks: Made benchmarks the run may execute.
+      benchmarks: Made catalog benchmarks the run may measure.
       session_paths: Session environment names mapped to directories under the
         run output.
 
@@ -188,6 +191,7 @@ def build_prepared_run(
     """
     rendered_prompt, prompt_sources, prompt_sha256 = render_evaluation_prompt(
         prompt,
+        campaigns,
     )
     try:
         launcher_env = runtime.local_launcher_environment()
@@ -197,7 +201,7 @@ def build_prepared_run(
     if pythonpath:
         existing = launcher_env.get("PYTHONPATH", "")
         launcher_env["PYTHONPATH"] = (
-            pythonpath if not existing else pythonpath + os.pathsep + existing
+            pythonpath + os.pathsep + existing if existing else pythonpath
         )
     prepared_run = PreparedRun(
         campaigns=campaigns,
@@ -224,25 +228,12 @@ def build_prepared_run(
         budget=budget,
         sagent=sagent or runtime.sagent,
         skills=skills,
-        benchmarks=dict(benchmarks or {}),
+        benchmarks=tuple(benchmarks),
     )
     session_env = dict(prepared_run.session_env)
     session_env.update(_session_path_env(prepared_run.output_dir, session_paths or {}))
     session_env.update(runtime_session_env(prepared_run))
     return replace(prepared_run, session_env=session_env)
-
-
-def _session_path_env(
-    output_dir: Path,
-    session_paths: Mapping[str, str],
-) -> dict[str, str]:
-    """Create declared run directories and return their session values."""
-    environment: dict[str, str] = {}
-    for name, relative in session_paths.items():
-        path = (output_dir / relative).resolve()
-        path.mkdir(parents=True, exist_ok=True)
-        environment[name] = str(path)
-    return environment
 
 
 def runtime_session_env(prepared_run: PreparedRun) -> dict[str, str]:
@@ -289,16 +280,17 @@ def checkout_pythonpath(repositories: Mapping[str, Path]) -> str:
     return os.pathsep.join([*roots, *packages])
 
 
-def _venv_site_packages(repository: Path) -> list[str]:
-    """Return ``repository``'s virtualenv package folders, if it has them."""
-    lib = repository / ".venv" / "lib"
-    if not lib.is_dir():
-        return []
-    return [str(site) for site in sorted(lib.glob("python*/site-packages"))]
-
-
 def bind_trackinizer_adapter(evaluation: Evaluation) -> object | None:
-    """Build the Trackinizer adapter for a Sagent evaluation."""
+    """Build the Trackinizer adapter for a Sagent evaluation.
+
+    Args:
+      evaluation: The made evaluation whose adapter is bound.
+
+    Returns:
+      adapter: The bound adapter, or ``None`` when this run starts no Sagent
+        session or names no Trackinizer graph.
+
+    """
     if not evaluation.launches_sagent:
         evaluation.trackinizer_adapter = None
         return None
@@ -323,7 +315,18 @@ def prepare_run(
     native_revisions: Mapping[str, str] | None = None,
     output_dir: Path | None = None,
 ) -> PreparedRun:
-    """Build the prepared run shared by Trackinizer phases and the executor."""
+    """Build the prepared run shared by the Trackinizer lifecycle and the executor.
+
+    Args:
+      evaluation: The made evaluation to prepare.
+      run_id: The run.
+      native_revisions: The resolved local checkouts' revisions.
+      output_dir: Directory for this run's outputs.
+
+    Returns:
+      prepared_run: The rendered prompt, digests, environments, and limits.
+
+    """
     bind_trackinizer_adapter(evaluation)
     return build_prepared_run(
         name=evaluation.name,
@@ -348,7 +351,6 @@ def prepare_run(
 
 
 __all__ = [
-    "PreparedRun",
     "bind_trackinizer_adapter",
     "build_prepared_run",
     "checkout_pythonpath",
@@ -359,3 +361,24 @@ __all__ = [
     "runtime_session_env",
     "skill_digests",
 ]
+
+
+def _session_path_env(
+    output_dir: Path,
+    session_paths: Mapping[str, str],
+) -> dict[str, str]:
+    """Create declared run directories and return their session values."""
+    environment: dict[str, str] = {}
+    for name, relative in session_paths.items():
+        path = (output_dir / relative).resolve()
+        path.mkdir(parents=True, exist_ok=True)
+        environment[name] = str(path)
+    return environment
+
+
+def _venv_site_packages(repository: Path) -> list[str]:
+    """Return ``repository``'s virtualenv package folders, if it has them."""
+    lib = repository / ".venv" / "lib"
+    if not lib.is_dir():
+        return []
+    return [str(site) for site in sorted(lib.glob("python*/site-packages"))]

@@ -11,28 +11,26 @@ from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments i
     wcxb,
     webmainbench,
 )
-from evalarium.experimental.gabriel.evals.catalog.wesearch_example.session import (
-    PROOF_CASE_IDS,
-)
 from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.execution.benchmark import (
-    BenchmarkRunExecutor,
-)
 from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
     render_prompt,
 )
 from evalarium.experimental.gabriel.evals.core.execution.launch import (
     stamp_run_identity,
 )
+from evalarium.experimental.gabriel.evals.core.execution.prepared_run import prepare_run
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
     KnowOpSession,
     TrackinizerGraph,
 )
+from typing import Final
 
+_CWD: Final[Path] = Path(__file__).resolve().parent
 
 _FACTORY = "evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments"
+_QUESTIONS_PATH = _CWD / "inputs" / "questions.json"
 
 
 def _stamped(factory_name: str) -> Evaluation.Config:
@@ -52,8 +50,11 @@ def test_webmainbench_factory_measures_extraction_without_sagent() -> None:
     assert evaluation.name == "wesearch_example.webmainbench"
     assert evaluation.doc == webmainbench.__doc__
     assert not evaluation.campaigns
-    assert "web_knowledge_access" in evaluation.benchmarks
-    assert isinstance(built.executor, BenchmarkRunExecutor)
+    assert len(evaluation.benchmarks) == 1
+    topic = evaluation.benchmarks[0].topic
+    assert topic is not None
+    assert topic.parent.name == "web_knowledge_access"
+    assert built.executor is None
     assert not built.launches_sagent
 
 
@@ -62,21 +63,31 @@ def test_wcxb_factory_starts_sagent_and_scores_both_benchmarks() -> None:
     built = evaluation.make()
     assert evaluation.name == "wesearch_example.wcxb"
     assert not evaluation.campaigns
-    assert set(evaluation.benchmarks) == {
-        "web_knowledge_access",
-        "agentic_research",
-    }
+    assert tuple(
+        topic.topic.parent.name
+        for topic in evaluation.benchmarks
+        if topic.topic is not None
+    ) == ("web_knowledge_access", "agentic_research")
     assert isinstance(built.executor, KnowOpExecutor)
     assert built.executor.session_name == ""
     assert built.launches_sagent
     assert built.runtime.knowop.profile == ""
-    assert PROOF_CASE_IDS == "2869,0361,0537"
     assert evaluation.session_paths["WESEARCH_RESULT_DIR"] == "wcxb-pages"
-    assert built.runtime.knowop.session_environment["WESEARCH_CASE_IDS"] == (
-        PROOF_CASE_IDS
+    assert built.runtime.knowop.session_environment["WESEARCH_QUESTIONS_PATH"] == str(
+        _QUESTIONS_PATH,
     )
     assert set(evaluation.prompt.blocks) == {"wcxb"}
     assert evaluation.skills == ("knowop-run",)
+
+
+def test_wcxb_prepare_run_declares_per_case_result_dir(tmp_path: Path) -> None:
+    config = wcxb()
+    stamp_run_identity(config, f"{_FACTORY}.wcxb")
+    prepared_run = prepare_run(config.make(), run_id="r", output_dir=tmp_path)
+    result_dir = prepared_run.output_dir / "wcxb-pages"
+    assert prepared_run.session_env["WESEARCH_QUESTIONS_PATH"] == str(_QUESTIONS_PATH)
+    assert prepared_run.session_env["WESEARCH_RESULT_DIR"] == str(result_dir)
+    assert result_dir.is_dir()
 
 
 def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
@@ -94,7 +105,6 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
         "topology",
         "policy",
         "deadline",
-        "campaign",
         "evaluation",
     )
     assert evaluation.skills == (
@@ -102,18 +112,18 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
         "trax-experiment",
         "trax-belief",
         "trax-codechange",
+        "trax-websearch",
+        "trax-webresult",
+        "trax-paper",
         "priml",
         "configgle",
         "knowop-run",
     )
-    campaign_block = prompt.blocks["campaign"]
     evaluation_block = prompt.blocks["evaluation"]
-    assert isinstance(campaign_block, Path)
     assert isinstance(evaluation_block, Path)
-    assert campaign_block.name == "campaign.md"
     assert evaluation_block.name == "oscillator.md"
     rendered, sources, _ = render_prompt(built)
-    assert any(source.endswith("campaign.md") for source in sources)
+    assert sources[0].endswith("campaign.md")
     assert sources[-1].endswith("oscillator.md")
     assert "WeSearch" in rendered
     runtime = evaluation.runtime
@@ -123,6 +133,9 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
     graph = runtime.trackinizer.graph
     assert isinstance(graph, TrackinizerGraph.Config)
     assert graph.name == "oscillator"
+    built_graph = built.runtime.trackinizer.graph
+    assert built_graph is not None
+    assert (built_graph.profile, built_graph.graph) == ("oscillator", "oscillator")
     assert runtime.budget.max_duration_seconds == 360
 
 
