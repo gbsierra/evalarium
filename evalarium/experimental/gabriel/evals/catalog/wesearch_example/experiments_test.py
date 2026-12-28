@@ -118,6 +118,7 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
     )
     assert evaluation.skills == (
         "trax",
+        "trax-issue",
         "trax-experiment",
         "trax-belief",
         "trax-codechange",
@@ -145,7 +146,7 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
     built_graph = built.runtime.trackinizer.graph
     assert built_graph is not None
     assert (built_graph.profile, built_graph.graph) == ("oscillator", "oscillator")
-    assert runtime.budget.max_duration_seconds == 360
+    assert runtime.budget.max_duration_seconds == 480
 
 
 def test_protocol_declares_benchmark_and_campaign_arms() -> None:
