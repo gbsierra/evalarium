@@ -61,10 +61,10 @@ def oscillator() -> Evaluation.Config:
 
     campaign = oscillator_campaign()
     evaluation.campaigns["oscillator"] = campaign
-    evaluation.runtime.budget.max_duration_seconds = 360
+    evaluation.runtime.budget.max_duration_seconds = 480
     evaluation.runtime.sagent.model_provider = "openai-sub"
     evaluation.runtime.sagent.model = "luna-6.0"
-    evaluation.runtime.sagent.effort = "low"
+    evaluation.runtime.sagent.effort = "medium"
 
     graph = evaluation.runtime.trackinizer.graph = TrackinizerGraph.Config()
     graph.name = "oscillator"
@@ -77,6 +77,7 @@ def oscillator() -> Evaluation.Config:
     prompt.blocks["evaluation"] = _CWD / "prompts" / "oscillator.md"
     evaluation.skills = (
         "trax",
+        "trax-issue",
         "trax-experiment",
         "trax-belief",
         "trax-codechange",

@@ -11,7 +11,7 @@ Read the `configgle` skill for Config mechanics (`Fig`, `make()`,
 configs MEAN and where new code belongs.
 
 When the job is to run or compare evaluations, also invoke
-`evalarium-evaluation`. When Sagent is recording an Evalarium run in
+`evalarium-evaluation`. When an agent is recording an Evalarium run in
 Trackinizer, also invoke `evalarium-record`.
 
 Skill layers and ownership are in [`README.md`](../../README.md).
@@ -41,13 +41,13 @@ Native work stays in the owning repository:
 | Owner | Owns |
 | --- | --- |
 | Evalarium | campaign definitions, evaluations, benchmarks, scoring, comparisons, local receipts |
-| Sagent | agent loop, and Trackinizer scientific records |
+| Sagent | session agent loop (one possible agent runtime) |
 | KnowOp | session launch and host placement |
 | Trackinizer | durable research graph |
 | PriML | ML workloads, metrics, checkpoints |
 | Configgle | typed configuration |
 
-Sagent records Evalarium research in Trackinizer the same way it records
+The agent records Evalarium research in Trackinizer the same way it records
 PriML work. Invoke `evalarium-record` for what belongs on that graph.
 Evalarium keeps a local `RunReceipt` for launch, measurement, and
 comparison.
@@ -161,9 +161,10 @@ factory.
 `RunReceipt` is a local control record: status, native ids, artifact
 paths, metrics, config hashes, and failure reason.
 
-Sagent writes the durable scientific record in Trackinizer. The
-`evalarium-record` skill lists the outer Evalarium Experiment and the
-links to nested native records. PriML and Trax own the inner native work.
+The agent writes the durable scientific record in Trackinizer. The
+`evalarium-record` skill lists the `Issue` root, outer Evalarium Experiment,
+benchmark receipt recording, and links to nested native records. PriML and
+Trax own the inner native work.
 
 Do not add Evalarium notebook layers that copy native graphs, journals, or
 full configs into receipts. Collectors write measured metrics. Comparison

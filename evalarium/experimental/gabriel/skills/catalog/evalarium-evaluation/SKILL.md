@@ -10,7 +10,7 @@ for what a campaign, benchmark, and evaluation MEAN. This skill covers
 launch, receipts, and A/B comparison.
 
 Native launch, jobs, and Trackinizer field rules stay in the KnowOp, PriML,
-and Trax skills. What Evalarium work Sagent writes to Trackinizer is in
+and Trax skills. What Evalarium work an agent writes to Trackinizer is in
 `evalarium-record`.
 
 ## 1. One complete config per arm
@@ -155,7 +155,8 @@ analysis uses. `evaluations` is the stamped receipt names from launch.
 
 ## 6. Scientific record
 
-Invoke `evalarium-record`. Sagent records the evaluation in Trackinizer
-the same way it records a PriML experiment. Use the Trax skills for
-record fields. Evalarium receipts remain the local source for launch,
-measurement, and comparison.
+After each evaluation completes (including benchmark-only runs that never
+connect to Trackinizer themselves), invoke `evalarium-record` and record its
+`RunReceipt` in Trackinizer the same way you record a PriML `result.json`.
+Use the Trax skills for record fields. Evalarium receipts remain the local
+source for launch, measurement, and comparison.
