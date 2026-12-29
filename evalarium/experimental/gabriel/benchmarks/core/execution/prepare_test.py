@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
     Benchmark,
     Panel,
 )

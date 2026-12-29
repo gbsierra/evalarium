@@ -9,10 +9,12 @@ from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments i
     protocol,
     webmainbench,
 )
-from evalarium.experimental.gabriel.evals.core.execution.launch import (
+from evalarium.experimental.gabriel.evals.core.cli import (
     stamp_run_identity,
 )
-from evalarium.experimental.gabriel.shared.prompts import render_prompts
+from evalarium.experimental.gabriel.shared.prompts import (
+    load_prompts,
+)
 
 
 _CWD: Final[Path] = Path(__file__).resolve().parent
@@ -65,7 +67,7 @@ def test_wesearch_protocol_declares_the_three_arms() -> None:
 def test_oscillator_campaign_contains_the_native_task_in_its_prompt() -> None:
     campaign = oscillator().make()
     assert campaign.prompt is not None
-    rendered, _ = render_prompts(campaign.prompt)
+    rendered, _ = load_prompts(campaign.prompt)
     assert "Oscillator" in rendered
 
 

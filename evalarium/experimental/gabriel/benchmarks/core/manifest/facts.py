@@ -94,28 +94,6 @@ class ProvenanceEntry:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class PanelRecipe:
-    """Declarative materialization recipe for a panel's source layers."""
-
-    name: str
-    inputs: tuple[str, ...] = ()
-    steps: tuple[str, ...] = ()
-    output: str | None = None
-
-    def __post_init__(
-        self,
-    ) -> (
-        None
-    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
-        if not self.name.strip():
-            raise ValueError("panel recipe name must not be empty")
-        if any(not value.strip() for value in (*self.inputs, *self.steps)):
-            raise ValueError("panel recipe references must not be empty")
-        if self.output is not None and not self.output.strip():
-            raise ValueError("panel recipe output must not be empty")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkCategory:
     """A capability-owned grouping of source-backed benchmark panels."""
 
@@ -233,37 +211,6 @@ class CaseManifest:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class SuiteDefinition:
-    """A named tier selecting panels and cases without changing their meaning."""
-
-    name: str
-    tier: str | None = None
-    panels: tuple[str, ...] = ()
-    cases: tuple[str, ...] = ()
-    protected: bool = False
-
-    def __post_init__(self) -> None:
-        if not self.name.strip():
-            raise ValueError(
-                "benchmark suite name must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            )
-        if self.tier is not None and self.tier not in {
-            "smoke",
-            "fast",
-            "development",
-            "validation",
-            "holdout",
-        }:
-            raise ValueError(
-                "unsupported benchmark suite tier",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            )
-        if any(not value.strip() for value in (*self.panels, *self.cases)):
-            raise ValueError(
-                "benchmark suite references must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            )
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class PanelDefinition:
     """A reusable measurement surface over one research substrate."""
 
@@ -277,7 +224,6 @@ class PanelDefinition:
     )
     metadata: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
     substrates: tuple[SubstrateReference, ...] = ()
-    recipe: PanelRecipe | None = None
     provenance_refs: tuple[str, ...] = ()
     category: str = ""
     selection: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
@@ -329,7 +275,6 @@ class ResolvedBenchmark:
     # being migrated; new canonical manifests should provide both.
     repo: str | None = None
     topic: str | None = None
-    scorer: ScorerReference | None = None
     aggregation: str = "mean"
     source_locks: Mapping[str, str] = field(default_factory=dict[str, str])
     schema: str = "rekursiv.benchmark.v1"
@@ -338,7 +283,6 @@ class ResolvedBenchmark:
     runner: str | None = None
     acquisition: str | None = None
     metadata: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
-    suites: tuple[SuiteDefinition, ...] = ()
     categories: tuple[BenchmarkCategory, ...] = ()
     provenance: tuple[ProvenanceEntry, ...] = ()
 
@@ -374,11 +318,6 @@ class ResolvedBenchmark:
         if len(panel_names) != len(set(panel_names)):
             raise ValueError(
                 "benchmark panel names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            )
-        suite_names = [suite.name for suite in self.suites]
-        if len(suite_names) != len(set(suite_names)):
-            raise ValueError(
-                "benchmark suite names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         category_names = [category.name for category in self.categories]
         if len(category_names) != len(set(category_names)):
@@ -420,13 +359,6 @@ class ResolvedBenchmark:
                     if ref not in known_provenance
                 }
                 | {
-                    ref
-                    for panel in self.panels
-                    if panel.recipe is not None
-                    for ref in panel.recipe.inputs
-                    if ref not in known_provenance
-                }
-                | {
                     parent
                     for entry in self.provenance
                     for parent in entry.parents
@@ -444,35 +376,13 @@ class ResolvedBenchmark:
             )
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ScorerReference:
-    """A named scorer owned by a benchmark or native repository."""
-
-    owner: str
-    name: str
-    revision: str | None = None
-
-    def __post_init__(
-        self,
-    ) -> (
-        None
-    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
-        if not self.owner.strip() or not self.name.strip():
-            raise ValueError("scorer reference owner and name must not be empty")
-        if self.revision is not None and not self.revision.strip():
-            raise ValueError("scorer reference revision must not be empty")
-
-
 __all__ = [
     "BenchmarkCase",
     "BenchmarkCategory",
     "CaseManifest",
     "CaseSource",
     "PanelDefinition",
-    "PanelRecipe",
     "ProvenanceEntry",
     "ResolvedBenchmark",
-    "ScorerReference",
     "SubstrateReference",
-    "SuiteDefinition",
 ]

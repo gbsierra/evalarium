@@ -1,6 +1,9 @@
 """Reusable, domain-neutral benchmark infrastructure."""
 
-from evalarium.experimental.gabriel.benchmarks.core.definition import Benchmark, Panel
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
+    Benchmark,
+    Panel,
+)
 from evalarium.experimental.gabriel.benchmarks.core.execution import (
     BenchmarkCaseProvider,
     BenchmarkEvaluator,
@@ -25,11 +28,9 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest import (
     CaseManifest,
     CaseSource,
     PanelDefinition,
-    PanelRecipe,
     ProvenanceEntry,
     ResolvedBenchmark,
     SubstrateReference,
-    SuiteDefinition,
     load_benchmark,
     load_case_manifest,
     load_provenance_manifest,
@@ -52,12 +53,10 @@ __all__ = [
     "ManifestCaseProvider",
     "Panel",
     "PanelDefinition",
-    "PanelRecipe",
     "PanelReport",
     "ProvenanceEntry",
     "ResolvedBenchmark",
     "SubstrateReference",
-    "SuiteDefinition",
     "build_benchmark_report",
     "load_benchmark",
     "load_benchmark_from_config",

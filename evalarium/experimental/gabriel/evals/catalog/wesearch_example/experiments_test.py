@@ -3,11 +3,8 @@
 from pathlib import Path
 from typing import Final
 
-from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
     Benchmark,
-)
-from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
-    KnowOpExecutor,
 )
 from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments import (
     oscillator,
@@ -16,11 +13,16 @@ from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments i
     webmainbench,
 )
 from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import render_prompt
-from evalarium.experimental.gabriel.evals.core.execution.launch import (
+from evalarium.experimental.gabriel.evals.core.cli import (
     stamp_run_identity,
 )
-from evalarium.experimental.gabriel.evals.core.execution.prepared_run import prepare_run
+from evalarium.experimental.gabriel.evals.core.executors.knowop import (
+    KnowOpExecutor,
+)
+from evalarium.experimental.gabriel.evals.core.prepare import prepare_run
+from evalarium.experimental.gabriel.evals.core.run import (
+    render_prompt,
+)
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,

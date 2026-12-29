@@ -12,10 +12,10 @@ from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.configs import (
 from evalarium.experimental.gabriel.campaigns.catalog.oscillator.campaign import (
     oscillator as oscillator_campaign,
 )
-from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
+from evalarium.experimental.gabriel.evals.core import Evaluation
+from evalarium.experimental.gabriel.evals.core.executors.knowop import (
     KnowOpExecutor,
 )
-from evalarium.experimental.gabriel.evals.core import Evaluation
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import TrackinizerGraph
 
