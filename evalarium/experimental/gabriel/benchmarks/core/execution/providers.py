@@ -61,13 +61,18 @@ class ManifestCaseProvider:  # pragma: no cover -- manifest-backed provider boun
         """
         if not panel.case_manifests:
             return panel.cases
-        if panel.manifest_path is None:
-            raise ValueError(
-                f"panel {panel.identity} declares case manifests without a manifest path",
-            )
         result: list[BenchmarkCase] = []
         for reference in panel.case_manifests:
-            manifest_path = (panel.manifest_path.parent / reference).resolve()
+            ref_path = Path(reference)
+            if ref_path.is_absolute():
+                manifest_path = ref_path.resolve()
+            elif panel.manifest_path is not None:
+                manifest_path = (panel.manifest_path.parent / ref_path).resolve()
+            else:
+                raise ValueError(
+                    f"panel {panel.identity} declares relative case manifest "
+                    f"{reference!r} without a manifest path",
+                )
             for source in load_case_manifest(manifest_path).sources:
                 ids = _declared_ids(source.metadata)
                 if ids is None:

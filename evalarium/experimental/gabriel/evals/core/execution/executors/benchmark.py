@@ -11,7 +11,6 @@ from treekle import PlainTree
 
 from evalarium.experimental.gabriel.benchmarks.core.execution.prepare import (
     cases_for_benchmark_run,
-    load_benchmark_from_config,
     panels_for_benchmark_run,
 )
 from evalarium.experimental.gabriel.benchmarks.core.execution.runner import (
@@ -147,7 +146,7 @@ class BenchmarkRunExecutor:
     ) -> tuple[BenchmarkRun, Path]:
         """Run one catalog benchmark and write its report."""
         definition, executors, evaluators, case_providers = _benchmark(benchmark)
-        panels = panels_for_benchmark_run(definition, benchmark.panels)
+        panels = panels_for_benchmark_run(definition, benchmark.selected_panels)
         runtime = {**dict(prepared_run.session_env), **dict(self.runtime)}
         if benchmark.cases:
             case_providers = _selected_cases(
@@ -186,18 +185,22 @@ def _benchmark(
     dict[str, BenchmarkEvaluator],
     dict[str, BenchmarkCaseProvider],
 ]:
-    """Load a benchmark with the panel bindings it injects."""
+    """Build the resolved benchmark and panel bindings directly from config."""
+    definition = benchmark.to_resolved_benchmark()
     executors: dict[str, BenchmarkExecutor] = {}
     evaluators: dict[str, BenchmarkEvaluator] = {}
     case_providers: dict[str, BenchmarkCaseProvider] = {}
-    for identity, panel in benchmark.panel_bindings.items():
+    for key, panel in benchmark.panels.items():
+        name = panel.name or key.rsplit("/", 1)[-1]
+        category = panel.category or (key.split("/", 1)[0] if "/" in key else "default")
+        identity = f"{category}/{name}"
         if panel.executor is not None:
             executors[identity] = panel.executor
         if panel.evaluator is not None:
             evaluators[identity] = panel.evaluator
         if panel.case_provider is not None:
             case_providers[identity] = panel.case_provider
-    return load_benchmark_from_config(benchmark), executors, evaluators, case_providers
+    return definition, executors, evaluators, case_providers
 
 
 def _selected_cases(

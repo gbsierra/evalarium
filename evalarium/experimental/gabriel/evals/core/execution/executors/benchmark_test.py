@@ -163,13 +163,15 @@ def _topic(tmp_path: Path, name: str = "example") -> Benchmark.Config:
     panel.evaluator = FakePanelEvaluator.Config()
     panel.case_provider = FakeCaseProvider.Config()
     other = Panel.Config()
+    other.cases = (f"{name}-2",)
     other.executor = FakePanelExecutor.Config()
     other.evaluator = FakePanelEvaluator.Config()
 
     topic = Benchmark.Config()
-    topic.topic = facts_path
-    topic.panel_bindings[f"{name}/panel"] = panel
-    topic.panel_bindings[f"{name}/other"] = other
+    topic.name = name
+    topic.repo = "test"
+    topic.panels[f"{name}/panel"] = panel
+    topic.panels[f"{name}/other"] = other
     return topic
 
 
@@ -274,8 +276,12 @@ def test_one_named_benchmark_can_be_selected(tmp_path: Path) -> None:
 
 def test_selected_panels_are_executed(tmp_path: Path) -> None:
     topic = _topic(tmp_path)
-    topic.panels = ("other",)
-    run = _evaluation(tmp_path, _executor(), benchmark=topic)
+    topic.selected_panels = ("other",)
+    run = _evaluation(
+        tmp_path,
+        _executor(),
+        benchmark=topic,
+    )
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
@@ -293,7 +299,7 @@ def test_empty_benchmark_definition_fails_the_run(tmp_path: Path) -> None:
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
     assert result.status == "failed"
-    assert "topic file" in (result.failure_reason or "")
+    assert "benchmark name must not be empty" in (result.failure_reason or "")
 
 
 def test_selected_cases_are_executed(tmp_path: Path) -> None:
