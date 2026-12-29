@@ -13,7 +13,7 @@ Examples:
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from importlib import util
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypedDict, cast
@@ -21,10 +21,9 @@ from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 import argparse
 import importlib
 import inspect
-import json
 
 from configgle import Makeable
-from treekle import from_plain, json_loads
+from treekle import from_plain, json_dumps, json_loads
 
 from evalarium.experimental.gabriel.benchmarks.core import load_benchmark
 from evalarium.experimental.gabriel.benchmarks.core.manifest import (
@@ -169,7 +168,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         else validate_configgle_factories(flags.package)
     )
     if flags.as_json:
-        text = json.dumps([asdict(item) for item in results], indent=2, sort_keys=True)
+        text = json_dumps(
+            list(results),
+            target=list[PackageValidation],
+            indent=2,
+            sort_keys=True,
+        )
     else:
         text = "\n".join(
             f"{'OK' if item.valid else 'ERROR':5} {item.status:10} {item.kind:16} "
