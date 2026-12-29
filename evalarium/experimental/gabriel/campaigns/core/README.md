@@ -31,14 +31,14 @@ python -m evalarium.experimental.gabriel.evals.core
 ```text
 catalog campaign.py
   → evaluation experiments.py attaches the campaign
-  → evals/core/cli.py resolves Evaluation.Config and loads runtime.local.json
-  → run.py checks native runtimes and calls prepare.py
+  → evals/core/execution/cli.py resolves Evaluation.Config and loads runtime.local.json
+  → execution/run.py checks native runtimes and calls execution/prepare.py
   → pre-session Trackinizer lifecycle
-  → evals/core/executors/knowop.py submits the KnowOp session
+  → evals/core/execution/executors/knowop.py submits the KnowOp session
   → Sagent runs the evaluation prompt
   → post-session Trackinizer lifecycle
   → optional benchmarks and collector
-  → run.py writes the local RunReceipt
+  → execution/run.py writes the local RunReceipt
 ```
 
 Sagent records scientific history in Trackinizer. Evalarium keeps the local

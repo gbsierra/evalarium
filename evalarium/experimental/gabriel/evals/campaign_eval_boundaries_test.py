@@ -9,7 +9,7 @@ from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments i
     protocol,
     webmainbench,
 )
-from evalarium.experimental.gabriel.evals.core.cli import (
+from evalarium.experimental.gabriel.evals.core.execution.cli import (
     stamp_run_identity,
 )
 from evalarium.experimental.gabriel.shared.prompts import (

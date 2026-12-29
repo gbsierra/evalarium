@@ -16,11 +16,11 @@ from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
     Benchmark,
 )
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
-from evalarium.experimental.gabriel.evals.core.contracts import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     Collector,
     Executor,
 )
-from evalarium.experimental.gabriel.evals.core.executors.knowop import (
+from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )
 from evalarium.experimental.gabriel.shared.prompts import Prompt

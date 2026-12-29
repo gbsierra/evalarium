@@ -1,11 +1,6 @@
 """Domain-neutral evaluation composition and execution contracts."""
 
-from evalarium.experimental.gabriel.evals.core.contracts import (
-    Collector,
-    Executor,
-    PreparedRun,
-)
-from evalarium.experimental.gabriel.evals.core.definition import (
+from evalarium.experimental.gabriel.evals.core.evaluation import (
     Evaluation,
 )
 from evalarium.experimental.gabriel.evals.core.evidence import (
@@ -18,7 +13,12 @@ from evalarium.experimental.gabriel.evals.core.evidence.comparison import (
     EvaluationComparison,
     build_comparison,
 )
-from evalarium.experimental.gabriel.evals.core.executors.benchmark import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    Collector,
+    Executor,
+    PreparedRun,
+)
+from evalarium.experimental.gabriel.evals.core.execution.executors.benchmark import (
     BenchmarkRunExecutor,
 )
 

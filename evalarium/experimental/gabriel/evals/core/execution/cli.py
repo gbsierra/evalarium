@@ -24,10 +24,10 @@ from configgle import apply_overrides
 from configgle.launch import resolve_config
 
 from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.local import (
+from evalarium.experimental.gabriel.evals.core.execution.local import (
     apply_local_runtime,
 )
-from evalarium.experimental.gabriel.evals.core.run import (
+from evalarium.experimental.gabriel.evals.core.execution.run import (
     run_evaluation,
 )
 from evalarium.experimental.gabriel.shared.runtime import (

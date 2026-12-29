@@ -9,7 +9,7 @@ Executable entry point. Dispatches to launch's ``main``.
 
 from __future__ import annotations
 
-from evalarium.experimental.gabriel.evals.core.cli import main
+from evalarium.experimental.gabriel.evals.core.execution.cli import main
 
 
 if __name__ == "__main__":

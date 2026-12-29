@@ -9,9 +9,9 @@ from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
     Benchmark,
 )
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
-from evalarium.experimental.gabriel.evals.core.contracts import PreparedRun
-from evalarium.experimental.gabriel.evals.core.definition import Evaluation
-from evalarium.experimental.gabriel.evals.core.prepare import (
+from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.contracts import PreparedRun
+from evalarium.experimental.gabriel.evals.core.execution.prepare import (
     bind_trackinizer_adapter,
     checkout_pythonpath,
     declared_skill_paths,

@@ -19,12 +19,14 @@ from evalarium.experimental.gabriel.campaigns.core.adapters.trackinizer.environm
     TrackinizerAdapter,
 )
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
-from evalarium.experimental.gabriel.evals.core.definition import Evaluation
-from evalarium.experimental.gabriel.evals.core.executors import knowop as executor
-from evalarium.experimental.gabriel.evals.core.executors.knowop import (
+from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.executors import (
+    knowop as executor,
+)
+from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.prepare import (
+from evalarium.experimental.gabriel.evals.core.execution.prepare import (
     bind_trackinizer_adapter,
     prepare_run,
 )
@@ -40,7 +42,7 @@ from evalarium.experimental.gabriel.skills.core.provide import ProvidedSkills
 
 
 if TYPE_CHECKING:
-    from evalarium.experimental.gabriel.evals.core.contracts import (
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
         ExecutionResult,
     )
 

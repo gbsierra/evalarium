@@ -5,13 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from evalarium.experimental.gabriel.evals.core.executors.knowop import (
+from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )
 
 
 if TYPE_CHECKING:
-    from evalarium.experimental.gabriel.evals.core.definition import (
+    from evalarium.experimental.gabriel.evals.core.evaluation import (
         Evaluation,
     )
     from evalarium.experimental.gabriel.shared.runtime import (

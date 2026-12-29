@@ -7,12 +7,12 @@ from configgle import Fig
 import pytest
 
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
-from evalarium.experimental.gabriel.evals.core.batch import EvaluationRunner
-from evalarium.experimental.gabriel.evals.core.contracts import (
+from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.batch import EvaluationRunner
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     ExecutionResult,
     PreparedRun,
 )
-from evalarium.experimental.gabriel.evals.core.definition import Evaluation
 
 
 class _NoOpExecutor:

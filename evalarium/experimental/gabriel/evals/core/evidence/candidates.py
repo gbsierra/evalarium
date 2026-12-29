@@ -12,7 +12,7 @@ from evalarium.experimental.gabriel.shared.lib.records import PlainRecord, plain
 
 
 if TYPE_CHECKING:
-    from evalarium.experimental.gabriel.evals.core.contracts import (
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
         ExecutionResult,
     )
 
