@@ -14,9 +14,9 @@ from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.evals.core.execution import cli as launch
 from evalarium.experimental.gabriel.evals.core.execution.cli import (
-    evaluation_from_factory,
     main,
     run_factory,
+    stamp_run_identity,
 )
 from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     ExecutionResult,
@@ -349,10 +349,12 @@ def test_the_cli_runs_a_factory(
 
 
 def test_launch_stamps_a_blank_factory_identity() -> None:
-    config = evaluation_from_factory(
+    path = (
         "evalarium.experimental.gabriel.evals.catalog."
-        "wesearch_example.experiments.oscillator",
+        "wesearch_example.experiments.oscillator"
     )
+    config = launch._evaluation(path)
+    stamp_run_identity(config, path)
     assert config.name == "wesearch_example.oscillator"
     assert config.doc == (
         "Campaign layer: Oscillator hillclimb with WeSearch available."

@@ -32,12 +32,11 @@ from evalarium.experimental.gabriel.evals.core.execution.executors.benchmark_tes
 from evalarium.experimental.gabriel.evals.core.execution.prepare import (
     bind_trackinizer_adapter,
     prepare_run,
+    render_evaluation_prompt,
 )
 from evalarium.experimental.gabriel.evals.core.execution.run import (
     _execute_session,
-    render_prompt,
     run_evaluation,
-    validate_evaluation,
 )
 from evalarium.experimental.gabriel.shared.lib.files import sha256
 from evalarium.experimental.gabriel.shared.prompts import Prompt
@@ -264,7 +263,10 @@ def test_evaluation_requires_a_research_subject() -> None:
 
 
 def test_validation_does_not_execute() -> None:
-    prepared_run = validate_evaluation(_config("one"))
+    prepared_run = prepare_run(
+        Evaluation(_config("one").finalized()),
+        run_id="validate-one",
+    )
     assert prepared_run.run_id == "validate-one"
 
 
@@ -523,7 +525,11 @@ def test_render_prompt_hashes_the_evaluation_prompt(tmp_path: Path) -> None:
     prompt.blocks["main"] = prompt_path
     config = _config("prompted")
     config.prompt = prompt
-    rendered, sources, digest = render_prompt(Evaluation(config))
+    evaluation = Evaluation(config)
+    rendered, sources, digest = render_evaluation_prompt(
+        evaluation.prompt,
+        evaluation.campaigns,
+    )
     assert rendered == "hello"
     assert sources == (str(prompt_path),)
     assert digest is not None

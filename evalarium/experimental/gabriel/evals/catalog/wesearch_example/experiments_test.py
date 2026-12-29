@@ -19,9 +19,9 @@ from evalarium.experimental.gabriel.evals.core.execution.cli import (
 from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.execution.prepare import prepare_run
-from evalarium.experimental.gabriel.evals.core.execution.run import (
-    render_prompt,
+from evalarium.experimental.gabriel.evals.core.execution.prepare import (
+    prepare_run,
+    render_evaluation_prompt,
 )
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
@@ -132,7 +132,7 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
     evaluation_block = prompt.blocks["evaluation"]
     assert isinstance(evaluation_block, Path)
     assert evaluation_block.name == "oscillator.md"
-    rendered, sources, _ = render_prompt(built)
+    rendered, sources, _ = render_evaluation_prompt(built.prompt, built.campaigns)
     assert sources[0].endswith("campaign.md")
     assert sources[-1].endswith("oscillator.md")
     assert "WeSearch" in rendered

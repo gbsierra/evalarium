@@ -10,7 +10,6 @@ import uuid
 
 from treekle import PlainTree, from_plain
 
-from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
     CandidateManifest,
 )
@@ -22,7 +21,6 @@ from evalarium.experimental.gabriel.evals.core.execution.executors.benchmark imp
 )
 from evalarium.experimental.gabriel.evals.core.execution.prepare import (
     prepare_run,
-    render_evaluation_prompt,
 )
 from evalarium.experimental.gabriel.shared.lib.native import (
     checkout_revision,
@@ -33,6 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
     from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
         RunReceipt,
     )
@@ -40,22 +39,6 @@ if TYPE_CHECKING:
         PreparedRun,
     )
     from evalarium.experimental.gabriel.shared.lib.records import PlainRecord
-
-
-def render_prompt(evaluation: Evaluation) -> tuple[str, tuple[str, ...], str | None]:
-    """Compose the ordered prompt sources and hash them."""
-    return render_evaluation_prompt(evaluation.prompt, evaluation.campaigns)
-
-
-def validate_evaluation(
-    config: Evaluation.Config,
-    *,
-    output_dir: Path | None = None,
-) -> PreparedRun:
-    """Validate one complete evaluation and prepare its run snapshot."""
-    base = config.finalized()
-    evaluation = Evaluation(base, output_dir=output_dir)
-    return prepare_run(evaluation, run_id=f"validate-{evaluation.name}")
 
 
 def run_evaluation(
@@ -79,9 +62,7 @@ def run_evaluation(
     """
     if evaluation.launches_sagent and evaluation.executor is None:
         raise ValueError(
-            "run_evaluation() requires an executor when it starts Sagent; "
-            "use validate_evaluation() to inspect a configuration without "
-            "executing it",
+            "run_evaluation() requires an executor when it starts Sagent",
         )
     resolved_run_id = run_id or f"{evaluation.name}-{uuid.uuid4().hex[:8]}"
     native_revisions = {
@@ -146,9 +127,7 @@ def run_evaluation(
 
 
 __all__ = [
-    "render_prompt",
     "run_evaluation",
-    "validate_evaluation",
 ]
 
 

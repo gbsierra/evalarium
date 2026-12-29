@@ -173,21 +173,6 @@ def stamp_run_identity(config: Evaluation.Config, factory_path: str) -> None:
             config.doc = docstring
 
 
-def evaluation_from_factory(factory_path: str) -> Evaluation.Config:
-    """Resolve a factory and stamp its run identity.
-
-    Args:
-      factory_path: Dotted path to a zero-argument evaluation factory.
-
-    Returns:
-      config: The factory config with ``name`` and ``doc`` filled when blank.
-
-    """
-    config = _evaluation(factory_path)
-    stamp_run_identity(config, factory_path)
-    return config
-
-
 def _configure(
     factory_path: str,
     *,
