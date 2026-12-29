@@ -349,7 +349,6 @@ def test_the_cli_writes_json_and_can_include_benchmarks(
     assert capsys.readouterr().out == (
         "[\n"
         "  {\n"
-        '    "error": "",\n'
         '    "kind": "benchmark",\n'
         '    "name": "b",\n'
         f'    "path": "{manifest}",\n'

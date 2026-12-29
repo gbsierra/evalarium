@@ -5,15 +5,14 @@ An ``Evaluation`` config describes one complete experiment. An
 records keep references to per-run receipts; they do not copy native Sagent,
 KnowOp, Trackinizer, or PriML data.
 """
-# pyright: reportAny=false, reportExplicitAny=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownVariableType=false
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from treekle import from_plain
+from treekle import PlainTree, from_plain
 
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.shared.lib.files import write_json
@@ -48,7 +47,7 @@ class EvaluationExecution:
         if self.repetition < 1:
             raise ValueError("evaluation execution repetition must be positive")
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> dict[str, PlainTree]:
         """Return only orchestration identity and receipt references.
 
         The terminal receipt remains the per-run source of truth.  Keeping its
@@ -96,7 +95,7 @@ class EvaluationRun:  # pragma: no cover -- persisted run receipt boundary.
             item.receipt for item in self.executions if item.receipt is not None
         )
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> dict[str, PlainTree]:
         """Return a Treekle-safe aggregate without duplicating receipts.
 
         Returns:
@@ -113,7 +112,7 @@ class EvaluationRun:  # pragma: no cover -- persisted run receipt boundary.
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> EvaluationRun:
+    def from_dict(cls, data: Mapping[str, PlainTree]) -> EvaluationRun:
         """Read an aggregate record without importing executable objects."""
         if data.get("schema") != "rekursiv.evaluation_run.v1":
             raise ValueError("unsupported evaluation run schema")
