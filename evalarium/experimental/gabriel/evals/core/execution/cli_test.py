@@ -10,18 +10,18 @@ from treekle import PlainTree, json_loads
 import pytest
 
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
-from evalarium.experimental.gabriel.evals.core import cli as launch
-from evalarium.experimental.gabriel.evals.core.cli import (
+from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
+from evalarium.experimental.gabriel.evals.core.execution import cli as launch
+from evalarium.experimental.gabriel.evals.core.execution.cli import (
     evaluation_from_factory,
     main,
     run_factory,
 )
-from evalarium.experimental.gabriel.evals.core.contracts import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     ExecutionResult,
 )
-from evalarium.experimental.gabriel.evals.core.definition import Evaluation
-from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
-from evalarium.experimental.gabriel.evals.core.local import (
+from evalarium.experimental.gabriel.evals.core.execution.local import (
     apply_local_runtime,
 )
 from evalarium.experimental.gabriel.shared.runtime import (
@@ -35,12 +35,12 @@ from evalarium.experimental.gabriel.shared.runtime import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from evalarium.experimental.gabriel.evals.core.contracts import (
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
         PreparedRun,
     )
 
 
-_HERE = "evalarium.experimental.gabriel.evals.core.cli_test"
+_HERE = "evalarium.experimental.gabriel.evals.core.execution.cli_test"
 
 
 class NoOpExecutor:

@@ -13,8 +13,8 @@ from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
     Benchmark,
 )
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
-from evalarium.experimental.gabriel.evals.core.definition import Evaluation
-from evalarium.experimental.gabriel.evals.core.executors.knowop import (
+from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )
 from evalarium.experimental.gabriel.shared.prompts import Prompt

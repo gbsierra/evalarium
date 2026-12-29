@@ -19,7 +19,7 @@ from evalarium.experimental.gabriel.campaigns.core.adapters.knowop.session impor
     KnowOpHostConnection,
     KnowOpRunSpec,
 )
-from evalarium.experimental.gabriel.evals.core.contracts import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     ExecutionResult,
 )
 from evalarium.experimental.gabriel.skills import provide_session_skills
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from treekle import PlainTree
 
-    from evalarium.experimental.gabriel.evals.core.contracts import (
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
         PreparedRun,
     )
     from evalarium.experimental.gabriel.shared.runtime import KnowOpSession

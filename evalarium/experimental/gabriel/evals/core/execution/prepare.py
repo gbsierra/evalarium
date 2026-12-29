@@ -12,7 +12,7 @@ import os
 from evalarium.experimental.gabriel.campaigns.core.adapters.trackinizer.environment import (
     build_trackinizer_adapter,
 )
-from evalarium.experimental.gabriel.evals.core.contracts import PreparedRun
+from evalarium.experimental.gabriel.evals.core.execution.contracts import PreparedRun
 from evalarium.experimental.gabriel.shared.lib.files import sha256
 from evalarium.experimental.gabriel.shared.prompts import load_prompts
 
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from evalarium.experimental.gabriel.campaigns.core.campaign import (
         Campaign,
     )
-    from evalarium.experimental.gabriel.evals.core.definition import (
+    from evalarium.experimental.gabriel.evals.core.evaluation import (
         Evaluation,
     )
     from evalarium.experimental.gabriel.shared.prompts import Prompt

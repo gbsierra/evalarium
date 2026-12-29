@@ -24,11 +24,11 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     BenchmarkCase,
     PanelDefinition,
 )
-from evalarium.experimental.gabriel.evals.core.definition import Evaluation
-from evalarium.experimental.gabriel.evals.core.executors.benchmark import (
+from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.executors.benchmark import (
     BenchmarkRunExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.prepare import prepare_run
+from evalarium.experimental.gabriel.evals.core.execution.prepare import prepare_run
 
 
 if TYPE_CHECKING:

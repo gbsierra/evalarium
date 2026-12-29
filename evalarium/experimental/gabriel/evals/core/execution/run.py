@@ -10,17 +10,17 @@ import uuid
 
 from treekle import PlainTree, from_plain
 
-from evalarium.experimental.gabriel.evals.core.contracts import (
-    ExecutionResult,
-)
-from evalarium.experimental.gabriel.evals.core.definition import Evaluation
+from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
     CandidateManifest,
 )
-from evalarium.experimental.gabriel.evals.core.executors.benchmark import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ExecutionResult,
+)
+from evalarium.experimental.gabriel.evals.core.execution.executors.benchmark import (
     BenchmarkRunExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.prepare import (
+from evalarium.experimental.gabriel.evals.core.execution.prepare import (
     prepare_run,
     render_evaluation_prompt,
 )
@@ -33,11 +33,11 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from evalarium.experimental.gabriel.evals.core.contracts import (
-        PreparedRun,
-    )
     from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
         RunReceipt,
+    )
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+        PreparedRun,
     )
     from evalarium.experimental.gabriel.shared.lib.records import PlainRecord
 

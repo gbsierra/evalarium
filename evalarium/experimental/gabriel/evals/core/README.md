@@ -14,15 +14,15 @@ tells Sagent how to use it. The evaluation owns the research problem.
 
 | Module | What it owns |
 | --- | --- |
-| [`definition.py`](definition.py) | `Evaluation` and its complete Configgle definition |
-| [`contracts.py`](contracts.py) | `PreparedRun`, `ExecutionResult`, `Executor`, and `Collector` |
-| [`local.py`](local.py) | Post-`make()` local runtime path overlay |
-| [`prepare.py`](prepare.py) | Builds one `PreparedRun` and binds the Trackinizer adapter |
-| [`run.py`](run.py) | Runs one evaluation, Trackinizer lifecycle, and writes the receipt |
-| [`batch.py`](batch.py) | `EvaluationRunner` (sequences complete configs and repetitions) |
-| [`cli.py`](cli.py) | CLI launcher (`python -m evalarium.experimental.gabriel.evals.core`) |
-| [`executors/knowop.py`](executors/knowop.py) | `KnowOpExecutor` (runs a Sagent session via KnowOp) |
-| [`executors/benchmark.py`](executors/benchmark.py) | `BenchmarkRunExecutor` (runs a benchmark via `benchmarks.core.run_benchmark()`) |
+| [`evaluation.py`](evaluation.py) | `Evaluation` and its complete Configgle definition |
+| [`execution/contracts.py`](execution/contracts.py) | `PreparedRun`, `ExecutionResult`, `Executor`, and `Collector` |
+| [`execution/local.py`](execution/local.py) | Post-`make()` local runtime path overlay |
+| [`execution/prepare.py`](execution/prepare.py) | Builds one `PreparedRun` and binds the Trackinizer adapter |
+| [`execution/run.py`](execution/run.py) | Runs one evaluation, Trackinizer lifecycle, and writes the receipt |
+| [`execution/batch.py`](execution/batch.py) | `EvaluationRunner` (sequences complete configs and repetitions) |
+| [`execution/cli.py`](execution/cli.py) | CLI launcher (`python -m evalarium.experimental.gabriel.evals.core`) |
+| [`execution/executors/knowop.py`](execution/executors/knowop.py) | `KnowOpExecutor` (runs a Sagent session via KnowOp) |
+| [`execution/executors/benchmark.py`](execution/executors/benchmark.py) | `BenchmarkRunExecutor` (runs a benchmark via `benchmarks.core.run_benchmark()`) |
 | [`evidence/`](evidence/) | `RunReceipt`, `CandidateManifest`, `EvaluationExecution`, `EvaluationRun`, and receipt comparison |
 
 ## How the pieces fit

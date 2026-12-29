@@ -13,7 +13,7 @@ from evalarium.experimental.gabriel.campaigns.catalog.oscillator.campaign import
     oscillator as oscillator_campaign,
 )
 from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.executors.knowop import (
+from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )
 from evalarium.experimental.gabriel.shared.prompts import Prompt

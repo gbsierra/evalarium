@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from evalarium.experimental.gabriel.evals.core.definition import Evaluation
+from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.evidence.runs import (
     EvaluationExecution,
     EvaluationRun,
     aggregate_status,
 )
-from evalarium.experimental.gabriel.evals.core.local import (
+from evalarium.experimental.gabriel.evals.core.execution.local import (
     apply_local_runtime,
 )
-from evalarium.experimental.gabriel.evals.core.run import (
+from evalarium.experimental.gabriel.evals.core.execution.run import (
     run_evaluation,
 )
 from evalarium.experimental.gabriel.shared.runtime import load_local_runtime

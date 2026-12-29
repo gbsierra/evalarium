@@ -13,14 +13,14 @@ from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments i
     webmainbench,
 )
 from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.cli import (
+from evalarium.experimental.gabriel.evals.core.execution.cli import (
     stamp_run_identity,
 )
-from evalarium.experimental.gabriel.evals.core.executors.knowop import (
+from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.prepare import prepare_run
-from evalarium.experimental.gabriel.evals.core.run import (
+from evalarium.experimental.gabriel.evals.core.execution.prepare import prepare_run
+from evalarium.experimental.gabriel.evals.core.execution.run import (
     render_prompt,
 )
 from evalarium.experimental.gabriel.shared.prompts import Prompt

@@ -18,7 +18,7 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.runner import (
     BenchmarkRun,
     run_benchmark,
 )
-from evalarium.experimental.gabriel.evals.core.contracts import (
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     ExecutionResult,
 )
 
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
         PanelDefinition,
         ResolvedBenchmark,
     )
-    from evalarium.experimental.gabriel.evals.core.contracts import (
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
         PreparedRun,
     )
 
