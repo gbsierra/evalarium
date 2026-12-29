@@ -282,8 +282,6 @@ def test_load_benchmark_validates_optional_facts(tmp_path: Path) -> None:
         {
             "name": "b",
             "objective": "o",
-            "scorer": {"owner": "o", "name": "n", "revision": "r"},
-            "suites": [{"name": "s", "tier": "smoke"}],
             "categories": [
                 {
                     "name": "c",
@@ -292,7 +290,6 @@ def test_load_benchmark_validates_optional_facts(tmp_path: Path) -> None:
                         {
                             "name": "p",
                             "objective": "o",
-                            "recipe": {"name": "r", "output": "out"},
                             "cases": [{"case_id": "a"}],
                             "substrates": [{"owner": "o", "name": "n"}],
                         },
@@ -304,9 +301,8 @@ def test_load_benchmark_validates_optional_facts(tmp_path: Path) -> None:
     )
 
     benchmark = load_benchmark(path)
-    assert benchmark.scorer is not None
-    assert benchmark.suites[0].name == "s"
-    assert benchmark.panels[0].recipe is not None
+    assert benchmark.panels[0].cases[0].case_id == "a"
+    assert benchmark.panels[0].substrates[0].name == "n"
 
 
 def test_load_provenance_manifest_reads_facts_entries(tmp_path: Path) -> None:

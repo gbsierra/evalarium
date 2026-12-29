@@ -12,12 +12,9 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     CaseManifest,
     CaseSource,
     PanelDefinition,
-    PanelRecipe,
     ProvenanceEntry,
     ResolvedBenchmark,
-    ScorerReference,
     SubstrateReference,
-    SuiteDefinition,
 )
 
 
@@ -72,10 +69,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         "transformation must not",
     ),
     (lambda: ProvenanceEntry(id="i", kind="k", name="n", status=" "), "status must"),
-    (lambda: PanelRecipe(name=" "), "recipe name must not"),
-    (lambda: PanelRecipe(name="r", inputs=(" ",)), "recipe references"),
-    (lambda: PanelRecipe(name="r", steps=(" ",)), "recipe references"),
-    (lambda: PanelRecipe(name="r", output=" "), "recipe output must not"),
     (lambda: BenchmarkCategory(name=" ", objective="o"), "name and objective"),
     (lambda: BenchmarkCategory(name="c", objective=" "), "name and objective"),
     (
@@ -176,13 +169,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         ),
         "case manifest provenance references",
     ),
-    (lambda: SuiteDefinition(name=" "), "suite name must not"),
-    (
-        lambda: SuiteDefinition(name="s", tier="weekly"),
-        "unsupported benchmark suite tier",
-    ),
-    (lambda: SuiteDefinition(name="s", panels=(" ",)), "suite references"),
-    (lambda: SuiteDefinition(name="s", cases=(" ",)), "suite references"),
     (lambda: PanelDefinition(name=" ", objective="o"), "panel name and objective"),
     (lambda: PanelDefinition(name="p", objective=" "), "panel name and objective"),
     (
@@ -300,14 +286,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: ResolvedBenchmark(
             name="b",
             objective="o",
-            suites=(SuiteDefinition(name="s"), SuiteDefinition(name="s")),
-        ),
-        "benchmark suite names must be unique",
-    ),
-    (
-        lambda: ResolvedBenchmark(
-            name="b",
-            objective="o",
             categories=(
                 BenchmarkCategory(name="c", objective="o"),
                 BenchmarkCategory(name="c", objective="o"),
@@ -323,9 +301,6 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         ),
         "provenance ids must be unique",
     ),
-    (lambda: ScorerReference(owner=" ", name="n"), "owner and name"),
-    (lambda: ScorerReference(owner="o", name=" "), "owner and name"),
-    (lambda: ScorerReference(owner="o", name="n", revision=" "), "revision must not"),
 ]
 
 
@@ -375,13 +350,8 @@ def _citing(panel: PanelDefinition, *, category_refs: tuple[str, ...] = ()) -> N
             objective="o",
             cases=(BenchmarkCase(case_id="c", panel="p", provenance_refs=("x",)),),
         ),
-        PanelDefinition(
-            name="p",
-            objective="o",
-            recipe=PanelRecipe(name="r", inputs=("x",)),
-        ),
     ],
-    ids=["panel", "substrate", "case-substrate", "case", "recipe"],
+    ids=["panel", "substrate", "case-substrate", "case"],
 )
 def test_benchmark_reports_every_unknown_provenance_reference(
     panel: PanelDefinition,
@@ -399,7 +369,6 @@ def test_a_benchmark_whose_references_all_resolve_builds() -> None:
         objective="o",
         category="c",
         provenance_refs=("known",),
-        recipe=PanelRecipe(name="r", inputs=("known",)),
     )
     benchmark = ResolvedBenchmark(
         name="b",
@@ -461,16 +430,6 @@ def test_valid_records_keep_their_optional_fields() -> None:
     substrate = SubstrateReference(owner="o", name="n", revision="r")
 
     assert (entry.digest, substrate.revision) == ("a" * 64, "r")
-    assert PanelRecipe(name="r", output="out").output == "out"
-    assert ScorerReference(owner="o", name="n", revision="r").revision == "r"
-
-
-@pytest.mark.parametrize(
-    "tier",
-    ["smoke", "fast", "development", "validation", "holdout"],
-)
-def test_every_suite_tier_is_accepted(tier: str) -> None:
-    assert SuiteDefinition(name="s", tier=tier).tier == tier
 
 
 def test_a_panel_case_must_name_its_owning_panel() -> None:

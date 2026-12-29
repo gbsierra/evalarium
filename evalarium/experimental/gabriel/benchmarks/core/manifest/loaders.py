@@ -150,10 +150,6 @@ def _validate_benchmark(benchmark: ResolvedBenchmark) -> None:
         for panel in category.panels:
             _validate_panel(panel)
         category.__post_init__()
-    for suite in benchmark.suites:
-        suite.__post_init__()
-    if benchmark.scorer is not None:
-        benchmark.scorer.__post_init__()
     benchmark.__post_init__()
 
 
@@ -162,8 +158,6 @@ def _validate_panel(panel: PanelDefinition) -> None:
         substrate.__post_init__()
     for case in panel.cases:
         case.__post_init__()
-    if panel.recipe is not None:
-        panel.recipe.__post_init__()
     panel.__post_init__()
 
 

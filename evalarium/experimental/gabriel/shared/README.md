@@ -4,29 +4,27 @@ This directory holds pieces reused by more than one campaign or evaluation.
 
 ## Lib
 
-`lib/` contains the small file and JSON helpers reused by campaigns,
-benchmarks, and evaluations: `sha256`, `write_json`, `PlainRecord`, and
-`plain_dict`.
+`lib/` contains small shared utilities reused across packages:
+`files.py` (`sha256`, `write_json`), `http.py`, `records.py` (`PlainRecord`,
+`plain_dict`), and `native.py` (`git_output`, `checkout_revision`,
+`require_capabilities`).
 
 ## Prompts
 
-`prompts/definition/` contains the generic `Prompt` and `PromptBlock` types.
-`prompts/` also contains the renderer and markdown blocks reused across
-campaigns and evaluations. Campaign and evaluation catalogs still own their
-own wording. A prompt block is usually a named markdown path.
-`PromptBlock` is used when a block needs a non-default separator.
+`prompts/prompt.py` contains `Prompt`, `PromptBlock`, and `load_prompts()`.
+`prompts/blocks/` contains reusable markdown blocks. Campaign and evaluation
+catalogs still own their own wording.
 
 ## Runtime
 
-`runtime/definition/` contains the Configgle launch settings an evaluation
-declares: KnowOp, Sagent, budgets, Trackinizer targets,
-Trackinizer restore, export, and local deployment, and the evaluation runtime that
-nests them. `runtime/local.py` loads machine-specific paths from a gitignored
-local manifest.
+`runtime/` contains the Configgle launch settings an evaluation declares:
+`knowop.py`, `sagent.py`, `trackinizer.py`, and `runtime.py`
+(`EvaluationRuntime`, `ExecutionBudget`). `runtime/local.py` loads
+machine-specific paths from a gitignored local manifest.
 
 ## Validation
 
-`validation/` is the repository CLI that builds every Configgle factory and
+`validation.py` is the repository CLI that builds every Configgle factory and
 loads benchmark manifests:
 
 ```bash

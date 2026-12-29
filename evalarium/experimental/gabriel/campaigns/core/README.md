@@ -13,18 +13,17 @@ The evaluation composition and launch boundary lives in
 and native adapters. It does not own benchmark or evaluation composition,
 launch, or receipts.
 
-## Subpackages
+## Layout
 
-| Package | Responsibility |
+| Path | Responsibility |
 | --- | --- |
-| [`definition/`](definition/) | Typed `configgle.Fig` definition for `Campaign`. |
-| [`execution/`](execution/README.md) | KnowOp executor, campaign inputs, and native adapters. |
-| [`execution/adapters/`](execution/adapters/README.md) | Thin bridges used by campaign execution, including KnowOp and Trackinizer. |
+| [`campaign.py`](campaign.py) | Typed `configgle.Fig` definition for `Campaign`. |
+| [`adapters/`](adapters/README.md) | Thin bridges to KnowOp and Trackinizer. |
 
 Campaign core has no launch CLI. Evaluation launch is:
 
 ```bash
-python -m evalarium.experimental.gabriel.evals.core.execution
+python -m evalarium.experimental.gabriel.evals.core
 ```
 
 ## How a campaign is used
@@ -32,15 +31,14 @@ python -m evalarium.experimental.gabriel.evals.core.execution
 ```text
 catalog campaign.py
   → evaluation experiments.py attaches the campaign
-  → evals/core/execution/launch.py resolves Evaluation.Config
-  → launch.py binds runtime.local.json when --local-runtime is set
-  → run_evaluation() checks native runtimes and builds the prepared run
+  → evals/core/cli.py resolves Evaluation.Config and loads runtime.local.json
+  → run.py checks native runtimes and calls prepare.py
   → pre-session Trackinizer lifecycle
-  → campaigns/core/execution/executor.py submits the KnowOp session
+  → evals/core/executors/knowop.py submits the KnowOp session
   → Sagent runs the evaluation prompt
   → post-session Trackinizer lifecycle
   → optional benchmarks and collector
-  → run_evaluation() writes the local RunReceipt
+  → run.py writes the local RunReceipt
 ```
 
 Sagent records scientific history in Trackinizer. Evalarium keeps the local

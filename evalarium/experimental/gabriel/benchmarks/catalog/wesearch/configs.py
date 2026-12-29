@@ -15,7 +15,7 @@ from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_ac
     WebMainBenchEvaluator,
     WebMainBenchExecutor,
 )
-from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
     Benchmark,
     Panel,
 )

@@ -7,7 +7,7 @@ from evalarium.experimental.gabriel.campaigns.catalog.oscillator.campaign import
 )
 from evalarium.experimental.gabriel.shared.prompts import (
     Prompt,
-    render_prompts,
+    load_prompts,
 )
 
 
@@ -16,7 +16,7 @@ def test_oscillator_declaration() -> None:
     assert campaign.name == "oscillator"
     built = campaign.make()
     assert isinstance(built.prompt, Prompt)
-    rendered, sources = render_prompts(built.prompt)
+    rendered, sources = load_prompts(built.prompt)
     assert "oscillator" in rendered.lower()
     prompt = campaign.prompt
     assert isinstance(prompt, Prompt.Config)

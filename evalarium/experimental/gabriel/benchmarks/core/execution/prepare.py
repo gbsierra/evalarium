@@ -18,7 +18,7 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.loaders import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+    from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
         Benchmark,
     )
     from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
