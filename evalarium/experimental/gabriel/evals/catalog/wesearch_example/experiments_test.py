@@ -57,9 +57,7 @@ def test_webmainbench_factory_measures_extraction_without_sagent() -> None:
     assert len(evaluation.benchmarks) == 1
     benchmark = evaluation.benchmarks[0]
     assert isinstance(benchmark, Benchmark.Config)
-    topic = benchmark.topic
-    assert topic is not None
-    assert topic.parent.name == "web_knowledge_access"
+    assert benchmark.name == "web_knowledge_access"
     assert built.executor is None
     assert not built.launches_sagent
 
@@ -72,8 +70,7 @@ def test_wcxb_factory_starts_sagent_and_scores_both_benchmarks() -> None:
     names: list[str] = []
     for item in evaluation.benchmarks:
         assert isinstance(item, Benchmark.Config)
-        if item.topic is not None:
-            names.append(item.topic.parent.name)
+        names.append(item.name)
     assert tuple(names) == ("web_knowledge_access", "agentic_research")
     assert isinstance(built.executor, KnowOpExecutor)
     assert built.executor.session_name == ""

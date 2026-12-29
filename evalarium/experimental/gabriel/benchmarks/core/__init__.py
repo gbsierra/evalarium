@@ -14,9 +14,6 @@ from evalarium.experimental.gabriel.benchmarks.core.execution import (
     ManifestCaseProvider,
     run_benchmark,
 )
-from evalarium.experimental.gabriel.benchmarks.core.execution.prepare import (
-    load_benchmark_from_config,
-)
 from evalarium.experimental.gabriel.benchmarks.core.execution.report import (
     BenchmarkReport,
     PanelReport,
@@ -59,7 +56,6 @@ __all__ = [
     "SubstrateReference",
     "build_benchmark_report",
     "load_benchmark",
-    "load_benchmark_from_config",
     "load_case_manifest",
     "load_provenance_manifest",
     "run_benchmark",

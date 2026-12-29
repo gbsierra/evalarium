@@ -326,12 +326,14 @@ def _measured_topic(tmp_path: Path, *, fail: bool = False) -> Benchmark.Config:
     other_executor = FakePanelExecutor.Config()
     other_executor.fail = fail
     other = Panel.Config()
+    other.cases = ("example-2",)
     other.executor = other_executor
     other.evaluator = FakePanelEvaluator.Config()
     topic = Benchmark.Config()
-    topic.topic = facts_path
-    topic.panel_bindings["example/panel"] = panel
-    topic.panel_bindings["example/other"] = other
+    topic.name = "example"
+    topic.repo = "test"
+    topic.panels["example/panel"] = panel
+    topic.panels["example/other"] = other
     return topic
 
 
@@ -370,7 +372,7 @@ def test_evaluation_panel_selection_applies_with_a_campaign_executor(
     config.name = "combo-live"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
     topic = _measured_topic(tmp_path)
-    topic.panels = ("other",)
+    topic.selected_panels = ("other",)
     config.benchmarks = (topic,)
     executor = NoOpExecutor.Config()
     executor.status = "complete"
@@ -394,7 +396,7 @@ def test_merged_campaign_and_benchmark_keep_a_failed_benchmark(
     config.name = "combo-fail"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
     topic = _measured_topic(tmp_path)
-    topic.panels = ("missing",)
+    topic.selected_panels = ("missing",)
     config.benchmarks = (topic,)
     config.executor = NoOpExecutor.Config()
     receipt = run_evaluation(
