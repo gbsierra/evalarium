@@ -95,7 +95,6 @@ def oscillator() -> Campaign.Config:
 
 - `prompt` is ordered markdown blocks.
 - `skills` are optional campaign procedure skills for the swarm.
-- `input_manifest` declares the campaign's input contract.
 
 Live campaigns currently ship no campaign `SKILL.md`. Recording uses
 `evalarium-record`. Native PriML, Trax, and KnowOp instructions stay in

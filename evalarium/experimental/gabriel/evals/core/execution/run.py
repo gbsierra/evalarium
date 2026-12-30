@@ -90,16 +90,28 @@ def run_evaluation(
         pre,
         evidence_dir=evidence_dir,
     )
+    execution: ExecutionResult | None = None
     try:
         execution = _execute_declared(evaluation, prepared_run)
     finally:
-        trackinizer_evidence.update(
-            _run_trackinizer_phases(
-                evaluation.trackinizer_adapter,
-                post,
-                evidence_dir=evidence_dir,
-            ),
-        )
+        for phase in post:
+            try:
+                trackinizer_evidence.update(
+                    _run_trackinizer_phases(
+                        evaluation.trackinizer_adapter,
+                        (phase,),
+                        evidence_dir=evidence_dir,
+                    ),
+                )
+            except Exception as error:  # noqa: BLE001 -- Preserve an earlier execution failure.
+                if execution is not None:
+                    execution = replace(
+                        execution,
+                        status="failed",
+                        failure_reason=execution.failure_reason
+                        or f"Trackinizer {phase} failed: {type(error).__name__}: {error}",
+                    )
+    assert execution is not None
     collected_artifacts = trackinizer_evidence.get("collect_artifacts")
     if collected_artifacts is not None:
         execution = replace(
@@ -109,18 +121,22 @@ def run_evaluation(
                 **collected_artifacts,
             },
         )
-    collected = (
-        execution
-        if evaluation.collector is None
-        else evaluation.collector.collect(
-            execution,
-            run_id=resolved_run_id,
-        )
-    )
+    if evaluation.collector is not None and execution.status in {
+        "complete",
+        "completed",
+    }:
+        try:
+            execution = evaluation.collector.collect(execution, run_id=resolved_run_id)
+        except Exception as error:  # noqa: BLE001 -- Preserve the run and its artifacts when scoring fails.
+            execution = replace(
+                execution,
+                status="failed",
+                failure_reason=f"collector failed: {type(error).__name__}: {error}",
+            )
     return _finalize_receipt(
         evaluation,
         prepared_run,
-        collected,
+        execution,
         run_id=resolved_run_id,
         output_dir=effective_output_dir,
     )

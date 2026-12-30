@@ -13,6 +13,9 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.prepare import (
     cases_for_benchmark_run,
     panels_for_benchmark_run,
 )
+from evalarium.experimental.gabriel.benchmarks.core.execution.report import (
+    case_identity,
+)
 from evalarium.experimental.gabriel.benchmarks.core.execution.runner import (
     BenchmarkRun,
     run_benchmark,
@@ -126,10 +129,30 @@ class BenchmarkRunExecutor:
         artifacts: dict[str, PlainTree] = {"benchmark_reports": report_paths}
         if len(report_paths) == 1:
             artifacts["benchmark_report"] = next(iter(report_paths.values()))
+        case_artifacts: dict[str, PlainTree] = {}
+        for run, _ in runs:
+            paths = {
+                case_identity(result.panel, result.case_id): dict(result.artifacts)
+                for result in run.results
+                if result.artifacts
+            }
+            if paths:
+                case_artifacts[run.definition.name] = paths
+        if case_artifacts:
+            artifacts["benchmark_case_artifacts"] = case_artifacts
         return ExecutionResult(
             status="complete" if complete else "incomplete",
             artifacts=artifacts,
             metrics=metrics,
+            failure_reason=next(
+                (
+                    result.failure_reason
+                    for run, _ in runs
+                    for result in run.results
+                    if not result.counted and result.failure_reason
+                ),
+                None,
+            ),
             diagnostics={
                 "benchmarks": [run.definition.name for run, _ in runs],
                 "expected_cases": sum(run.report.expected_cases for run, _ in runs),
@@ -147,7 +170,20 @@ class BenchmarkRunExecutor:
         """Run one catalog benchmark and write its report."""
         definition, executors, evaluators, case_providers = _benchmark(benchmark)
         panels = panels_for_benchmark_run(definition, benchmark.selected_panels)
-        runtime = {**dict(prepared_run.session_env), **dict(self.runtime)}
+        runtime: dict[str, PlainTree] = {
+            **prepared_run.session_env,
+            **self.runtime,
+        }
+        runtime.setdefault("output_dir", str(prepared_run.output_dir / definition.name))
+        if prepared_run.sagent.model is not None:
+            runtime["model"] = prepared_run.sagent.model
+        if prepared_run.sagent.effort is not None:
+            runtime["effort"] = prepared_run.sagent.effort
+        runtime["rendered_prompt"] = prepared_run.rendered_prompt
+        runtime["skills"] = prepared_run.skills
+        runtime["native_repositories"] = {
+            name: str(path) for name, path in prepared_run.native_repositories.items()
+        }
         if benchmark.cases:
             case_providers = _selected_cases(
                 panels,
