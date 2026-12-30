@@ -217,6 +217,42 @@ def test_runner_records_receipt_failure_reason(tmp_path: Path) -> None:
     assert execution.receipt.failure_reason == "panel failed"
 
 
+class _MissingResultCollector:
+    class Config(Fig["_MissingResultCollector"]):
+        pass
+
+    def __init__(self, config: Config) -> None:
+        del config
+
+    def collect(self, execution: ExecutionResult, *, run_id: str) -> ExecutionResult:
+        del execution, run_id
+        raise FileNotFoundError("terminal score missing")
+
+
+@pytest.mark.parametrize(
+    ("execution_failed", "reason"),
+    [
+        (True, "panel failed"),
+        (False, "collector failed: FileNotFoundError: terminal score missing"),
+    ],
+)
+def test_collector_failure_keeps_receipt(
+    tmp_path: Path,
+    execution_failed: bool,
+    reason: str,
+) -> None:
+    config = _config("collect")
+    if execution_failed:
+        config.executor = _FailedExecutor.Config()
+    config.collector = _MissingResultCollector.Config()
+
+    receipt = run_evaluation(config.make(), output_dir=tmp_path, run_id="collect")
+
+    assert receipt.status == "failed"
+    assert receipt.failure_reason == reason
+    assert json.loads((tmp_path / "collect.json").read_bytes())["failure_reason"] == reason
+
+
 def test_runner_records_a_failed_evaluation(tmp_path: Path) -> None:
     output_dir = tmp_path / "nested" / "receipts"
     config = _config("one")
@@ -565,10 +601,10 @@ class _SkillExecutor:
 
 class _CollectingAdapter:
     class Config(Fig["_CollectingAdapter"]):
-        pass
+        fail_inspect: bool = False
 
     def __init__(self, config: Config) -> None:
-        del config
+        self.fail_inspect = config.fail_inspect
 
     def preflight(self, *, evidence_dir: Path | None = None) -> None:
         del evidence_dir
@@ -578,6 +614,8 @@ class _CollectingAdapter:
 
     def inspect(self, *, evidence_dir: Path | None = None) -> None:
         del evidence_dir
+        if self.fail_inspect:
+            raise RuntimeError("inspect failed")
 
     def collect_artifacts(self, *, evidence_dir: Path | None = None) -> dict[str, str]:
         del evidence_dir
@@ -599,6 +637,20 @@ def test_receipt_records_skills_model_and_collected_artifacts(tmp_path: Path) ->
     assert receipt.provenance["skill_digests"] == {"skill.md": "abc"}
     assert receipt.provenance["sagent_model"] == "openai/gpt"
     assert receipt.artifacts["collected"] == "yes"
+
+
+def test_trackinizer_post_failure_preserves_execution_failure(tmp_path: Path) -> None:
+    config = _config("post-failure")
+    config.executor = _FailedExecutor.Config()
+    adapter = config.runtime.trackinizer.adapter_factory = _CollectingAdapter.Config()
+    adapter.fail_inspect = True
+
+    receipt = run_evaluation(config.make(), output_dir=tmp_path, run_id="post")
+
+    assert receipt.status == "failed"
+    assert receipt.failure_reason == "panel failed"
+    assert receipt.artifacts["collected"] == "yes"
+    assert (tmp_path / "post.json").is_file()
 
 
 def test_evaluation_restores_trackinizer_when_initial_export_is_set(
