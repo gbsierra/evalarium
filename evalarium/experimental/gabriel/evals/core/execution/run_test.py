@@ -766,7 +766,7 @@ class _RecordingCollector:
         *,
         run_id: str,
     ) -> ExecutionResult:
-        _COLLECTED.append((execution.status, run_id))
+        _COLLECTED.append((execution.status, f"{execution.run_id}:{run_id}"))
         return execution
 
 
@@ -819,7 +819,7 @@ def test_run_evaluation_wires_revisions_post_failure_and_collector(
         run_id="ok-run",
     )
     assert ok_receipt.status == "completed"
-    assert _COLLECTED == [("completed", "ok-run")]
+    assert _COLLECTED == [("completed", "ok-run:ok-run")]
     assert ok_receipt.native_revisions == {"sagent": "deadbeef"}
     assert (alt_dir / "ok-run.json").is_file()
     assert str(ok_receipt.artifacts["evidence_dir"]).startswith(str(alt_dir))

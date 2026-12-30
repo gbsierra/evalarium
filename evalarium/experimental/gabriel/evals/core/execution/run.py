@@ -279,7 +279,9 @@ def _execute_session(
     """Run the injected Sagent backend."""
     executor = evaluation.executor
     if executor is None:
-        raise ValueError("evaluation that starts Sagent requires an executor")
+        raise ValueError(
+            "evaluation that starts Sagent requires an executor",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     return executor.execute(prepared_run, run_id=prepared_run.run_id)
 
 

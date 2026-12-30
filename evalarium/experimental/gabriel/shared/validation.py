@@ -173,7 +173,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             list(results),
             target=list[PackageValidation],
             indent=2,
-            sort_keys=True,
         )
     else:
         text = "\n".join(
