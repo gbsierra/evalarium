@@ -113,7 +113,7 @@ def test_a_budget_session_and_wait_limits_use_typed_fields() -> None:
     config = ExecutionBudget.Config()
     config.max_duration_seconds = 600
     config.time_limit = "8m"
-    config.timeout_seconds = 30
+    config.timeout_seconds = "30s"
     budget = config.make()
 
     assert budget.session_limit() == 480

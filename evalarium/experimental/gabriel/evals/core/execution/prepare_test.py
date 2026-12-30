@@ -150,7 +150,11 @@ def test_prepare_run_records_prompt_skills_inputs_and_session_paths(
         '{"inputs": {"dataset": {"acquisition": "acquisition.json"}}}\n\n'
         "{}"
     )
-    assert prepared.prompt_sources == (str(prompt_path), str(manifest), str(acquisition))
+    assert prepared.prompt_sources == (
+        str(prompt_path),
+        str(manifest),
+        str(acquisition),
+    )
     assert prepared.skill_sources == (str(skill), str(missing_skill))
     assert str(skill) in prepared.skill_digests
     assert extra.name in prepared.input_digests

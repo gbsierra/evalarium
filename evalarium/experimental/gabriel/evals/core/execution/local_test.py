@@ -178,6 +178,24 @@ def test_trackinizer_executable_sets_trax_command_when_no_trax_executable(
     assert target.trax_command == expected
 
 
+def test_missing_trackinizer_target_is_a_noop(tmp_path: Path) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(json.dumps({"trackinizer": {"other": {}}}), encoding="utf-8")
+    config = _campaign_evaluation()
+    runtime = EvaluationRuntime.Config()
+    graph = TrackinizerGraph.Config()
+    graph.name = "baseline"
+    runtime.trackinizer.graph = graph
+    config.runtime = runtime
+    made = Evaluation(config)
+
+    apply_local_runtime(made, load_local_runtime(local))
+
+    target = made.runtime.trackinizer.graph
+    assert target is not None
+    assert target.repository is None
+
+
 if __name__ == "__main__":
     from evalarium.lib.testing.runner import test_main
 

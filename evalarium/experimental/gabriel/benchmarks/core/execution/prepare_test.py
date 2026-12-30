@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
-
-import json
+from typing import cast
 
 import pytest
 
@@ -16,51 +14,8 @@ from evalarium.experimental.gabriel.benchmarks.core.execution.prepare import (
 )
 from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     BenchmarkCase,
-    ProvenanceEntry,
     ResolvedBenchmark,
 )
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from treekle import PlainTree
-
-
-def _write(path: Path, data: PlainTree) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return path
-
-
-def _topic(tmp_path: Path) -> Benchmark.Config:
-    _write(
-        tmp_path / "topic.json",
-        {
-            "name": "t",
-            "objective": "to",
-            "repo": "r",
-            "topic": "t",
-            "version": "0.1",
-            "categories": [
-                {
-                    "name": "c",
-                    "objective": "co",
-                    "panels": [
-                        {"name": "p", "objective": "p objective"},
-                        {"name": "q", "objective": "q objective"},
-                    ],
-                    "provenance_refs": ["a"],
-                    "metadata": {"k": 1},
-                },
-            ],
-            "provenance": [{"id": "a", "kind": "k", "name": "n"}],
-        },
-    )
-    topic = Benchmark.Config()
-    topic.topic = tmp_path / "topic.json"
-    topic.panel_bindings["c/p"] = Panel.Config()
-    return topic
 
 
 def _definition() -> ResolvedBenchmark:

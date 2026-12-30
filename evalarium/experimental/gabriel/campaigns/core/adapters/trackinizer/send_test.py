@@ -1,11 +1,10 @@
 from pathlib import Path
 from subprocess import CompletedProcess
 
+import subprocess
+
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.adapters.trackinizer import (
-    send as send_module,
-)
 from evalarium.experimental.gabriel.campaigns.core.adapters.trackinizer.send import (
     send_agent_prompt,
 )
@@ -32,7 +31,7 @@ def test_send_agent_prompt_runs_trax_send(
         recorded["kwargs"] = kwargs
         return CompletedProcess(command, 0, "ok", "")
 
-    monkeypatch.setattr(send_module.subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
     trax = tmp_path / "trax"
     completed = send_agent_prompt(
         trax=trax,

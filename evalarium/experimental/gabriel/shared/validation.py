@@ -1,3 +1,4 @@
+# house-ignore[cli-shape] -- Invoked via python -m rather than as a standalone executable script.
 """Validate a package's Configgle factories and benchmark manifests.
 
 Each factory module is imported and each zero-argument factory it exports is

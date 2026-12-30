@@ -28,10 +28,17 @@ def test_benchmark_constructs_panels() -> None:
     panel = Panel.Config()
     panel.name = "p"
     panel.category = "c"
+    panel.objective = "obj"
+    panel.cases = ("case-1",)
+    panel.case_manifests = (Path("cases.json"),)
+    panel.selection["k"] = "v"
+    panel.metadata["m"] = 1
     panel.case_provider = ManifestCaseProvider.Config()
     config = Benchmark.Config()
     config.name = "b"
+    config.objective = "bench-obj"
     config.repo = "r"
+    config.version = "1.0"
     config.panels["c/p"] = panel
 
     benchmark = config.make()
@@ -43,9 +50,41 @@ def test_benchmark_constructs_panels() -> None:
         ManifestCaseProvider,
     )
     resolved = benchmark.to_resolved_benchmark()
+    assert (
+        resolved.name,
+        resolved.objective,
+        resolved.repo,
+        resolved.topic,
+        resolved.version,
+    ) == ("b", "bench-obj", "r", "b", "1.0")
     assert [item.identity for item in resolved.panels] == ["c/p"]
+    resolved_panel = resolved.panels[0]
+    assert (resolved_panel.name, resolved_panel.category, resolved_panel.objective) == (
+        "p",
+        "c",
+        "obj",
+    )
+    assert [(c.case_id, c.panel) for c in resolved_panel.cases] == [("case-1", "p")]
+    assert resolved_panel.case_manifests == ("cases.json",)
+    assert resolved_panel.selection == {"k": "v"}
+    assert resolved_panel.metadata == {"m": 1}
     assert benchmark.selected_panels == ()
     assert benchmark.cases == ()
+
+
+def test_to_resolved_benchmark_defaults_category_and_panel_name_from_key() -> None:
+    config = Benchmark.Config()
+    config.name = "b"
+    config.panels["plain"] = Panel.Config()
+    config.panels["cat/sub/name"] = Panel.Config()
+
+    resolved = config.make().to_resolved_benchmark()
+
+    assert [(p.category, p.name, p.objective) for p in resolved.panels] == [
+        ("default", "plain", "plain"),
+        ("cat", "name", "name"),
+    ]
+    assert (resolved.objective, resolved.repo) == ("b", "b")
 
 
 def test_benchmark_keeps_the_evaluation_panel_and_case_slice() -> None:

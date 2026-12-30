@@ -25,7 +25,8 @@ def test_web_knowledge_access_binds_the_webmainbench_panel() -> None:
     panel = config.panels["retrieval/webmainbench"]
     assert isinstance(panel, Panel.Config)
     assert (panel.category, panel.name) == ("retrieval", "webmainbench")
-    assert panel.case_manifests and panel.case_manifests[0].name == "cases.json"
+    assert panel.case_manifests
+    assert panel.case_manifests[0].name == "cases.json"
     assert isinstance(panel.case_provider, ManifestCaseProvider.Config)
     assert isinstance(panel.executor, WebMainBenchExecutor.Config)
     assert isinstance(panel.evaluator, WebMainBenchEvaluator.Config)
@@ -38,7 +39,8 @@ def test_agentic_research_binds_the_wcxb_panel() -> None:
     panel = config.panels["fetch/wcxb"]
     assert isinstance(panel, Panel.Config)
     assert (panel.category, panel.name) == ("fetch", "wcxb")
-    assert panel.case_manifests and panel.case_manifests[0].name == "cases.json"
+    assert panel.case_manifests
+    assert panel.case_manifests[0].name == "cases.json"
     assert isinstance(panel.case_provider, ManifestCaseProvider.Config)
     assert isinstance(panel.executor, WcxbExecutor.Config)
     assert isinstance(panel.evaluator, WcxbEvaluator.Config)

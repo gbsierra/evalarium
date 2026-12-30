@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+import contextlib
 import uuid
 
 from treekle import PlainTree, from_plain
@@ -62,7 +63,7 @@ def run_evaluation(
     """
     if evaluation.launches_sagent and evaluation.executor is None:
         raise ValueError(
-            "run_evaluation() requires an executor when it starts Sagent",
+            "run_evaluation() requires an executor when it starts Sagent",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
         )
     resolved_run_id = run_id or f"{evaluation.name}-{uuid.uuid4().hex[:8]}"
     native_revisions = {
@@ -77,41 +78,47 @@ def run_evaluation(
         native_revisions=native_revisions,
         output_dir=effective_output_dir,
     )
-    pre: tuple[str, ...] = ()
-    post: tuple[str, ...] = ()
+    evidence_dir = prepared_run.output_dir / "trackinizer"
     if evaluation.trackinizer_adapter is not None:
-        pre = ("preflight", "prepare")
+        pre: tuple[str, ...] = ("preflight", "prepare")
         if evaluation.runtime.trackinizer.initial_export is not None:
             pre = (*pre, "restore")
-        post = ("inspect", "collect_artifacts")
-    evidence_dir = prepared_run.output_dir / "trackinizer"
-    trackinizer_evidence = _run_trackinizer_phases(
-        evaluation.trackinizer_adapter,
-        pre,
-        evidence_dir=evidence_dir,
-    )
-    execution: ExecutionResult | None = None
+        post: tuple[str, ...] = ("inspect", "collect_artifacts")
+        trackinizer_evidence = _run_trackinizer_phases(
+            evaluation.trackinizer_adapter,
+            pre,
+            evidence_dir=evidence_dir,
+        )
+    else:
+        post = ()
+        trackinizer_evidence: dict[str, PlainRecord] = {}
     try:
         execution = _execute_declared(evaluation, prepared_run)
-    finally:
+    except BaseException:
         for phase in post:
-            try:
-                trackinizer_evidence.update(
-                    _run_trackinizer_phases(
-                        evaluation.trackinizer_adapter,
-                        (phase,),
-                        evidence_dir=evidence_dir,
-                    ),
+            with contextlib.suppress(Exception):
+                _run_trackinizer_phases(
+                    evaluation.trackinizer_adapter,
+                    (phase,),
+                    evidence_dir=evidence_dir,
                 )
-            except Exception as error:  # noqa: BLE001 -- Preserve an earlier execution failure.
-                if execution is not None:
-                    execution = replace(
-                        execution,
-                        status="failed",
-                        failure_reason=execution.failure_reason
-                        or f"Trackinizer {phase} failed: {type(error).__name__}: {error}",
-                    )
-    assert execution is not None
+        raise
+    for phase in post:
+        try:
+            trackinizer_evidence.update(
+                _run_trackinizer_phases(
+                    evaluation.trackinizer_adapter,
+                    (phase,),
+                    evidence_dir=evidence_dir,
+                ),
+            )
+        except Exception as error:  # noqa: BLE001 -- Preserve the execution result on post-phase error.
+            execution = replace(
+                execution,
+                status="failed",
+                failure_reason=execution.failure_reason
+                or f"Trackinizer {phase} failed: {type(error).__name__}: {error}",
+            )
     collected_artifacts = trackinizer_evidence.get("collect_artifacts")
     if collected_artifacts is not None:
         execution = replace(
@@ -151,10 +158,10 @@ def _run_trackinizer_phases(
     evidence_dir: Path,
 ) -> dict[str, PlainRecord]:
     """Run the named Trackinizer lifecycle phases in order."""
-    if not phases:
-        return {}
     if adapter is None:
-        raise ValueError("trackinizer phases require a trackinizer adapter")
+        raise ValueError(
+            "trackinizer phases require a trackinizer adapter",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     evidence_dir.mkdir(parents=True, exist_ok=True)
     evidence: dict[str, PlainRecord] = {}
     for phase in phases:

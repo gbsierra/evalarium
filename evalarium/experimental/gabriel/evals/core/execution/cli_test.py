@@ -12,7 +12,7 @@ import pytest
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
-from evalarium.experimental.gabriel.evals.core.execution import cli as launch
+from evalarium.experimental.gabriel.evals.core.execution import cli
 from evalarium.experimental.gabriel.evals.core.execution.cli import (
     main,
     run_factory,
@@ -249,8 +249,8 @@ def test_the_cli_help_shows_the_module_doc_and_override_syntax(
 def test_the_cli_help_survives_a_missing_module_doc(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    original = launch.__doc__
-    launch.__doc__ = None  # pyrefly: ignore[bad-assignment] -- CLI help falls back when a module has no docstring.
+    original = cli.__doc__
+    cli.__doc__ = None  # pyrefly: ignore[bad-assignment] -- CLI help falls back when a module has no docstring.
     try:
         with pytest.raises(SystemExit) as exited:
             main(["--help"])
@@ -259,7 +259,7 @@ def test_the_cli_help_survives_a_missing_module_doc(
         assert "XXXX" not in printed
         assert "--override PATH=VALUE" in printed
     finally:
-        launch.__doc__ = original
+        cli.__doc__ = original
 
 
 def test_a_factory_reads_its_local_runtime(tmp_path: Path) -> None:
@@ -338,7 +338,7 @@ def test_launch_stamps_a_blank_factory_identity() -> None:
         "evalarium.experimental.gabriel.evals.catalog."
         "wesearch_example.experiments.oscillator"
     )
-    config = launch._evaluation(path)
+    config = cli._evaluation(path)
     stamp_run_identity(config, path)
     assert config.name == "wesearch_example.oscillator"
     assert config.doc == (

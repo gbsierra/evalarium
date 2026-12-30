@@ -36,6 +36,7 @@ from evalarium.experimental.gabriel.evals.core.execution.prepare import (
 )
 from evalarium.experimental.gabriel.evals.core.execution.run import (
     _execute_session,
+    _run_trackinizer_phases,
     run_evaluation,
 )
 from evalarium.experimental.gabriel.shared.lib.files import sha256
@@ -250,7 +251,9 @@ def test_collector_failure_keeps_receipt(
 
     assert receipt.status == "failed"
     assert receipt.failure_reason == reason
-    assert json.loads((tmp_path / "collect.json").read_bytes())["failure_reason"] == reason
+    assert (
+        json.loads((tmp_path / "collect.json").read_bytes())["failure_reason"] == reason
+    )
 
 
 def test_runner_records_a_failed_evaluation(tmp_path: Path) -> None:
@@ -306,7 +309,7 @@ def _write(path: Path, value: object) -> Path:
 
 
 def _measured_topic(tmp_path: Path, *, fail: bool = False) -> Benchmark.Config:
-    facts_path = _write(
+    _write(
         tmp_path / "benchmark.json",
         {
             "name": "example",
@@ -618,8 +621,7 @@ class _CollectingAdapter:
             raise RuntimeError("inspect failed")
 
     def collect_artifacts(self, *, evidence_dir: Path | None = None) -> dict[str, str]:
-        del evidence_dir
-        return {"collected": "yes"}
+        return {"collected": "yes", "evidence_dir": str(evidence_dir)}
 
 
 def test_receipt_records_skills_model_and_collected_artifacts(tmp_path: Path) -> None:
@@ -677,6 +679,150 @@ def test_evaluation_restores_trackinizer_when_initial_export_is_set(
         "inspect",
         "collect_artifacts",
     ]
+
+
+def test_run_trackinizer_phases_rejects_missing_adapter_and_phase(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValueError, match="require a trackinizer adapter"):
+        _run_trackinizer_phases(None, ("preflight",), evidence_dir=tmp_path)
+    with pytest.raises(TypeError, match="does not provide required phase 'missing'"):
+        _run_trackinizer_phases(object(), ("missing",), evidence_dir=tmp_path)
+
+
+def test_primary_execution_exception_wins_over_post_phase_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _config("primary-error")
+    adapter = config.runtime.trackinizer.adapter_factory = _CollectingAdapter.Config()
+    adapter.fail_inspect = True
+    seen_calls: list[tuple[object, tuple[str, ...], Path]] = []
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("primary boom")
+
+    def _record(
+        adapter_obj: object,
+        phases: tuple[str, ...],
+        *,
+        evidence_dir: Path,
+    ) -> dict[str, dict[str, str]]:
+        seen_calls.append((adapter_obj, phases, evidence_dir))
+        if phases == ("inspect",):
+            raise RuntimeError("inspect boom")
+        return {}
+
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.evals.core.execution.run._execute_declared",
+        _boom,
+    )
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.evals.core.execution.run._run_trackinizer_phases",
+        _record,
+    )
+
+    with pytest.raises(RuntimeError, match="primary boom"):
+        run_evaluation(config.make(), output_dir=tmp_path, run_id="boom")
+
+    assert [phases for _, phases, _ in seen_calls] == [
+        ("preflight", "prepare"),
+        ("inspect",),
+        ("collect_artifacts",),
+    ]
+    assert all(
+        path.name == "trackinizer" and "boom" in path.parts for _, _, path in seen_calls
+    )
+    assert all(obj is not None for obj, _, _ in seen_calls)
+
+
+_COLLECTED: list[tuple[str, str]] = []
+
+
+class _CompletedExecutor:
+    launches_sagent = True
+
+    class Config(Fig["_CompletedExecutor"]):
+        pass
+
+    def __init__(self, config: Config) -> None:
+        del config
+
+    def execute(self, prepared_run: object, *, run_id: str) -> ExecutionResult:
+        del prepared_run
+        return ExecutionResult(status="completed", run_id=run_id)
+
+
+class _RecordingCollector:
+    class Config(Fig["_RecordingCollector"]):
+        pass
+
+    def __init__(self, config: Config) -> None:
+        del config
+
+    def collect(
+        self,
+        execution: ExecutionResult,
+        *,
+        run_id: str,
+    ) -> ExecutionResult:
+        _COLLECTED.append((execution.status, run_id))
+        return execution
+
+
+def test_run_evaluation_wires_revisions_post_failure_and_collector(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _COLLECTED.clear()
+    config = _config("wired")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    adapter = config.runtime.trackinizer.adapter_factory = _CollectingAdapter.Config()
+    adapter.fail_inspect = True
+    checked: list[Path] = []
+
+    config.executor = _CompletedExecutor.Config()
+    config.collector = _RecordingCollector.Config()
+
+    def _rev(path: Path) -> str:
+        checked.append(path)
+        return "deadbeef"
+
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.evals.core.execution.run.checkout_revision",
+        _rev,
+    )
+
+    evaluation = config.make()
+    evaluation.runtime.repositories["sagent"] = repo
+    receipt = run_evaluation(evaluation, output_dir=tmp_path)
+
+    assert receipt.run_id.startswith("wired-")
+    assert len(receipt.run_id.removeprefix("wired-")) == 8
+    assert checked == [repo]
+    assert receipt.status == "failed"
+    assert (
+        receipt.failure_reason
+        == "Trackinizer inspect failed: RuntimeError: inspect failed"
+    )
+    assert _COLLECTED == []
+
+    # Without failing inspect, collector receives the completed execution and run_id.
+    adapter.fail_inspect = False
+    alt_dir = tmp_path / "alt-out"
+    ok_evaluation = config.make()
+    ok_evaluation.runtime.repositories["sagent"] = repo
+    ok_receipt = run_evaluation(
+        ok_evaluation,
+        output_dir=alt_dir,
+        run_id="ok-run",
+    )
+    assert ok_receipt.status == "completed"
+    assert _COLLECTED == [("completed", "ok-run")]
+    assert ok_receipt.native_revisions == {"sagent": "deadbeef"}
+    assert (alt_dir / "ok-run.json").is_file()
+    assert str(ok_receipt.artifacts["evidence_dir"]).startswith(str(alt_dir))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import json
 import uuid
@@ -339,20 +340,39 @@ def test_the_cli_writes_json_and_can_include_benchmarks(
     name, root = package
     manifest = root / "benchmarks/ok/topic.json"
     _write(manifest, json.dumps(_BENCHMARK))
+    bad = root / "benchmarks/bad/topic.json"
+    _write(bad, json.dumps({"name": "b", "objective": "o"}))
 
-    assert main(["--package", name, "--json", "--include-benchmarks"]) == 0
+    assert main(["--package", name, "--json", "--include-benchmarks"]) == 1
 
-    assert capsys.readouterr().out == (
-        "[\n"
-        "  {\n"
-        '    "kind": "benchmark",\n'
-        '    "name": "b",\n'
-        f'    "path": "{manifest}",\n'
-        '    "status": "active",\n'
-        '    "valid": true\n'
-        "  }\n"
-        "]\n"
+    output = capsys.readouterr().out
+    parsed = cast(list[dict[str, object]], json.loads(output))
+    assert len(parsed) == 2
+    assert list(parsed[0].keys()) == [
+        "error",
+        "kind",
+        "name",
+        "path",
+        "status",
+        "valid",
+    ]
+    assert parsed[0]["name"] == "bad"
+    assert parsed[0]["valid"] is False
+    expected = json.dumps(
+        [
+            parsed[0],
+            {
+                "kind": "benchmark",
+                "name": "b",
+                "path": str(manifest),
+                "status": "active",
+                "valid": True,
+            },
+        ],
+        indent=2,
+        sort_keys=True,
     )
+    assert output == expected + "\n"
 
 
 def test_the_cli_help_shows_the_module_examples(

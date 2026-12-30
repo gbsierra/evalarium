@@ -68,15 +68,26 @@ class Benchmark:
             )
 
     def to_resolved_benchmark(self) -> ResolvedBenchmark:
-        """Build a ``ResolvedBenchmark`` directly from this Configgle tree."""
+        """Build a ``ResolvedBenchmark`` directly from this Configgle tree.
+
+        Returns:
+          resolved: The resolved benchmark definition built from this tree.
+
+        """
         if not self.name.strip():
-            raise ValueError("benchmark name must not be empty")
+            raise ValueError(
+                "benchmark name must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if not self.panels:
-            raise ValueError("benchmark requires at least one panel")
+            raise ValueError(
+                "benchmark requires at least one panel",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         by_category: dict[str, list[PanelDefinition]] = {}
         for key, panel in self.panels.items():
-            panel_name = panel.name or key.rsplit("/", 1)[-1]
-            category = panel.category or (key.split("/", 1)[0] if "/" in key else "default")
+            prefix, sep, _ = key.partition("/")
+            _, _, leaf = key.rpartition("/")
+            panel_name = panel.name or leaf
+            category = panel.category or (prefix if sep else "default")
             definition = PanelDefinition(
                 name=panel_name,
                 category=category,

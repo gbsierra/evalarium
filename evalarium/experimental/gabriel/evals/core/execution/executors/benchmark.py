@@ -149,7 +149,9 @@ class BenchmarkRunExecutor:
                     result.failure_reason
                     for run, _ in runs
                     for result in run.results
-                    if not result.counted and result.failure_reason
+                    if not result.counted
+                    and result.failure_reason is not None
+                    and result.failure_reason
                 ),
                 None,
             ),

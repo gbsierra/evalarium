@@ -29,6 +29,7 @@ from evalarium.experimental.gabriel.evals.core.execution.executors.benchmark imp
     BenchmarkRunExecutor,
 )
 from evalarium.experimental.gabriel.evals.core.execution.prepare import prepare_run
+from evalarium.experimental.gabriel.shared.runtime import SagentModel
 
 
 if TYPE_CHECKING:
@@ -68,10 +69,15 @@ class FakePanelEvaluator:
     """Give each case a fixed score and expose candidate fields as metrics."""
 
     class Config(Fig["FakePanelEvaluator"]):
-        pass
+        fail_case: str = ""
+        """Mark this case uncounted with a failure reason when set."""
+
+        counted_warning: str = ""
+        """Attach a failure reason to counted cases to verify it is ignored."""
 
     def __init__(self, config: Config) -> None:
-        del config
+        self.fail_case = config.fail_case
+        self.counted_warning = config.counted_warning
 
     def evaluate_panel(
         self,
@@ -90,7 +96,15 @@ class FakePanelEvaluator:
                 panel=panel.identity,
                 case_id=case.case_id,
                 split=case.split,
-                status="complete",
+                status="failed" if case.case_id == self.fail_case else "complete",
+                failure_reason=(
+                    "case exploded"
+                    if case.case_id == self.fail_case
+                    else self.counted_warning or None
+                ),
+                artifacts={"report": f"{case.case_id}.json"}
+                if case.case_id == "provided"
+                else {},
                 metrics={
                     "score": 0.75,
                     **{
@@ -130,7 +144,7 @@ def _write(path: Path, data: PlainTree) -> Path:
 
 def _topic(tmp_path: Path, name: str = "example") -> Benchmark.Config:
     """Create a real Configgle topic backed by a factual benchmark manifest."""
-    facts_path = _write(
+    _write(
         tmp_path / f"{name}-benchmark.json",
         {
             "name": name,
@@ -335,6 +349,50 @@ def test_dry_run_skips_panel_execution(tmp_path: Path) -> None:
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
     assert result.status == "dry_run"
+    assert result.run_id == "r1"
+    assert isinstance(result.diagnostics, dict)
+    assert "note" in result.diagnostics
+
+
+def test_execute_forwards_case_artifacts_and_sagent_settings(tmp_path: Path) -> None:
+    topic = _topic(tmp_path)
+    topic.cases = ("provided",)
+    run = _evaluation(tmp_path, _executor(), benchmark=topic)
+    prepared = prepare_run(run, run_id="r1")
+    sagent_cfg = SagentModel.Config()
+    sagent_cfg.model = "m1"
+    sagent_cfg.effort = "high"
+    prepared = replace(prepared, sagent=sagent_cfg.make())
+
+    result = _executes(run).execute(prepared, run_id="r1")
+
+    assert result.status == "complete"
+    assert result.run_id == "r1"
+    assert result.artifacts["benchmark_case_artifacts"] == {
+        "example": {"example/panel::provided": {"report": "provided.json"}},
+    }
+
+
+def test_incomplete_panel_reports_incomplete_and_first_uncounted_reason(
+    tmp_path: Path,
+) -> None:
+    topic = _topic(tmp_path)
+    first = FakePanelEvaluator.Config()
+    first.counted_warning = "ignored warning"
+    second = FakePanelEvaluator.Config()
+    second.fail_case = "example-2"
+    panel_item = topic.panels["example/panel"]
+    other_item = topic.panels["example/other"]
+    assert isinstance(panel_item, Panel.Config)
+    assert isinstance(other_item, Panel.Config)
+    panel_item.evaluator = first
+    other_item.evaluator = second
+    run = _evaluation(tmp_path, _executor(), benchmark=topic)
+
+    result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
+
+    assert result.status == "incomplete"
+    assert result.failure_reason == "case exploded"
 
 
 def test_execute_requires_prepared_benchmarks(tmp_path: Path) -> None:
@@ -344,7 +402,10 @@ def test_execute_requires_prepared_benchmarks(tmp_path: Path) -> None:
 
     result = _executes(run).execute(empty, run_id="r1")
     assert result.status == "failed"
-    assert "requires an evaluation benchmark" in (result.failure_reason or "")
+    assert result.run_id == "r1"
+    assert result.failure_reason is not None
+    assert result.failure_reason.startswith("ValueError: ")
+    assert "requires an evaluation benchmark" in result.failure_reason
 
 
 if __name__ == "__main__":
