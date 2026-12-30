@@ -14,19 +14,16 @@ tells Sagent how to use it. The evaluation owns the research problem.
 
 | Module | What it owns |
 | --- | --- |
-| [`definition/evaluation.py`](definition/evaluation.py) | `Evaluation` and its complete Configgle definition |
+| [`evaluation.py`](evaluation.py) | `Evaluation` and its complete Configgle definition |
 | [`execution/contracts.py`](execution/contracts.py) | `PreparedRun`, `ExecutionResult`, `Executor`, and `Collector` |
-| [`execution/evaluation.py`](execution/evaluation.py) | Run one made evaluation and write the receipt |
-| [`execution/launch.py`](execution/launch.py) | CLI launcher for evaluation factories |
-| [`execution/runner.py`](execution/runner.py) | `EvaluationRunner` (sequences complete configs and repetitions) |
-| [`execution/prepared_run.py`](execution/prepared_run.py) | Helpers that build one `PreparedRun` |
-| [`execution/benchmark.py`](execution/benchmark.py) | `BenchmarkRunExecutor` (runs a benchmark via `benchmarks.core.run_benchmark()`) |
-| [`execution/results.py`](execution/results.py) | Receipt conversion for `ExecutionResult` |
-| [`execution/trackinizer_phases.py`](execution/trackinizer_phases.py) | Trackinizer lifecycle around a Sagent run |
-| [`execution/local_apply.py`](execution/local_apply.py) | Per-evaluation local runtime path overlay |
-| [`execution/native_runtime.py`](execution/native_runtime.py) | Git revision and capability checks |
-| [`evidence/`](evidence/) | `RunReceipt`, `CandidateManifest`, `EvaluationExecution`, and `EvaluationRun` |
-| [`reporting/comparison.py`](reporting/comparison.py) | Optional explicit scalar comparison of receipts |
+| [`execution/local.py`](execution/local.py) | Post-`make()` local runtime path overlay |
+| [`execution/prepare.py`](execution/prepare.py) | Builds one `PreparedRun` and binds the Trackinizer adapter |
+| [`execution/run.py`](execution/run.py) | Runs one evaluation, Trackinizer lifecycle, and writes the receipt |
+| [`execution/batch.py`](execution/batch.py) | `EvaluationRunner` (sequences complete configs and repetitions) |
+| [`execution/cli.py`](execution/cli.py) | CLI launcher (`python -m evalarium.experimental.gabriel.evals.core`) |
+| [`execution/executors/knowop.py`](execution/executors/knowop.py) | `KnowOpExecutor` (runs a Sagent session via KnowOp) |
+| [`execution/executors/benchmark.py`](execution/executors/benchmark.py) | `BenchmarkRunExecutor` (runs a benchmark via `benchmarks.core.run_benchmark()`) |
+| [`evidence/`](evidence/) | `RunReceipt`, `CandidateManifest`, `EvaluationExecution`, `EvaluationRun`, and receipt comparison |
 
 ## How the pieces fit
 

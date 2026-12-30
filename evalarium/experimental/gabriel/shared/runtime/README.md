@@ -14,19 +14,14 @@ runtime config
 
 The modules have separate jobs:
 
-- `definition/execution_budget.py` defines execution budgets, including the
-  KnowOp session limit, launcher wait, and Sagent spend cap.
-- `definition/knowop_session.py` defines KnowOp session settings.
-- `definition/sagent_model.py` defines Sagent model settings.
-- `definition/trackinizer_graph.py` defines Trackinizer graph destinations.
-- `definition/trackinizer.py` defines the Trackinizer graph,
-  restore, export, and readiness settings.
-- `definition/trackinizer_deployment.py` defines local Trackinizer bind URL,
-  start-vs-attach, and per-run datadir isolation.
-- `definition/evaluation_runtime.py` combines the typed runtime settings,
-  including the budget and Trackinizer graph, restore, export, and deployment.
-- `local.py` loads machine-specific paths and host choices from a gitignored
-  local manifest. Each evaluation launch may pass its own local manifest.
+- `knowop.py` defines `KnowOpSession` placement and lifecycle settings.
+- `sagent.py` defines `SagentModel` provider, model, and effort settings.
+- `trackinizer.py` defines `Trackinizer`, `TrackinizerGraph`, and
+  `TrackinizerDeployment`.
+- `runtime.py` defines `EvaluationRuntime` and `ExecutionBudget` (KnowOp
+  session limit, launcher wait, and Sagent spend cap).
+- `local.py` loads machine-specific paths, host choices, `knowop.cwd`, and
+  `trackinizer.<name>.trax_executable` from a gitignored local manifest.
 
 Committed Configgle fields are the ones an evaluation factory declares.
 `Trackinizer` holds the graph destination, restore, export, and local deployment.

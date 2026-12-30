@@ -31,6 +31,9 @@ class LocalRuntimeTarget(Dataclass):
     executable: str = ""
     """Optional executable path for a native launcher."""
 
+    trax_executable: str = ""
+    """Optional executable path for the Trackinizer ``trax`` client."""
+
     revision: str = ""
     """Optional expected revision, when the operator pins one locally."""
 
@@ -45,13 +48,16 @@ class LocalRuntimeTarget(Dataclass):
 
 
 class LocalKnowOpTarget(LocalRuntimeTarget):
-    """Local KnowOp checkout plus the approved host and profile selection."""
+    """Local KnowOp checkout plus the approved host, profile, and launcher cwd."""
 
     host: str = ""
     """Operator-approved KnowOp host identifier."""
 
     profile: str = ""
     """Saved KnowOp profile for the server this operator logs in to."""
+
+    cwd: str = ""
+    """Optional local working directory for the KnowOp launcher."""
 
 
 class LocalRuntimeData(Dataclass):

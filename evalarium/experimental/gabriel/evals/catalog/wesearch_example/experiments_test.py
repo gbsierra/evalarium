@@ -3,11 +3,8 @@
 from pathlib import Path
 from typing import Final
 
-from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
     Benchmark,
-)
-from evalarium.experimental.gabriel.campaigns.core.execution.executor import (
-    KnowOpExecutor,
 )
 from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments import (
     oscillator,
@@ -16,11 +13,16 @@ from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments i
     webmainbench,
 )
 from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import render_prompt
-from evalarium.experimental.gabriel.evals.core.execution.launch import (
+from evalarium.experimental.gabriel.evals.core.execution.cli import (
     stamp_run_identity,
 )
-from evalarium.experimental.gabriel.evals.core.execution.prepared_run import prepare_run
+from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
+    KnowOpExecutor,
+)
+from evalarium.experimental.gabriel.evals.core.execution.prepare import (
+    prepare_run,
+    render_evaluation_prompt,
+)
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
     EvaluationRuntime,
@@ -53,9 +55,7 @@ def test_webmainbench_factory_measures_extraction_without_sagent() -> None:
     assert len(evaluation.benchmarks) == 1
     benchmark = evaluation.benchmarks[0]
     assert isinstance(benchmark, Benchmark.Config)
-    topic = benchmark.topic
-    assert topic is not None
-    assert topic.parent.name == "web_knowledge_access"
+    assert benchmark.name == "web_knowledge_access"
     assert built.executor is None
     assert not built.launches_sagent
 
@@ -68,8 +68,7 @@ def test_wcxb_factory_starts_sagent_and_scores_both_benchmarks() -> None:
     names: list[str] = []
     for item in evaluation.benchmarks:
         assert isinstance(item, Benchmark.Config)
-        if item.topic is not None:
-            names.append(item.topic.parent.name)
+        names.append(item.name)
     assert tuple(names) == ("web_knowledge_access", "agentic_research")
     assert isinstance(built.executor, KnowOpExecutor)
     assert built.executor.session_name == ""
@@ -123,7 +122,7 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
     evaluation_block = prompt.blocks["evaluation"]
     assert isinstance(evaluation_block, Path)
     assert evaluation_block.name == "oscillator.md"
-    rendered, sources, _ = render_prompt(built)
+    rendered, sources, _ = render_evaluation_prompt(built.prompt, built.campaigns)
     assert sources[0].endswith("campaign.md")
     assert sources[-1].endswith("oscillator.md")
     assert "WeSearch" in rendered

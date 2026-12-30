@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
-from evalarium.experimental.gabriel.campaigns.core.definition import Campaign
+from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.shared.prompts import Prompt
 
 

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
+from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     ExecutionResult,
     PreparedRun,

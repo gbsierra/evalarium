@@ -12,7 +12,7 @@ declares and verifies them; it never downloads data implicitly.
 
 | Path | Responsibility |
 | --- | --- |
-| [`definition/benchmark.py`](definition/benchmark.py) | Configgle recipe: topic file and panel bindings |
+| [`benchmark.py`](benchmark.py) | Configgle recipe: topic file and panel bindings |
 | [`manifest/facts.py`](manifest/facts.py) | Resolved facts: topic, category, panel, case, suite, provenance |
 | [`manifest/loaders.py`](manifest/loaders.py) | Load `topic.json` and `cases.json` into those facts |
 | [`manifest/manifests.py`](manifest/manifests.py) | Case-manifest provenance checks |

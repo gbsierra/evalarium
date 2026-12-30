@@ -1,1 +1,1 @@
-"""Prepared evaluation runs and benchmark execution."""
+"""Evaluation execution pipeline and built-in executors."""
