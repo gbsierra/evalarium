@@ -4,6 +4,9 @@ import json
 
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ComponentSettings,
+)
 from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )
@@ -21,6 +24,7 @@ def _campaign_evaluation() -> Evaluation.Config:
     config = Evaluation.Config()
     config.name = "eval"
     config.campaigns["c"] = Campaign.Config(name="c")
+    config.campaign_settings["c"] = ComponentSettings()
     return config
 
 
@@ -46,23 +50,25 @@ def test_local_runtime_fills_empty_profile_revision_and_executor_paths(
     graph = TrackinizerGraph.Config()
     graph.name = "baseline"
     runtime.trackinizer.graph = graph
-    config.runtime = runtime
-    config.executor = KnowOpExecutor.Config()
+    config.campaign_settings["c"].runtime = runtime
+    config.campaign_settings["c"].session = KnowOpExecutor.Config()
     made = Evaluation(config)
 
     apply_local_runtime(made, load_local_runtime(local))
+    context = made.component_contexts["campaign", "c"]
 
-    assert made.runtime.knowop.profile == "local-profile"
-    assert made.runtime.trackinizer.graph is not None
-    assert made.runtime.trackinizer.graph.revision == "rev"
-    assert isinstance(made.executor, KnowOpExecutor)
-    assert made.executor.knowop == (tmp_path / "knowop").resolve()
-    assert made.executor.cwd == (tmp_path / "cwd").resolve()
+    assert context.runtime.knowop.profile == "local-profile"
+    assert context.runtime.trackinizer.graph is not None
+    assert context.runtime.trackinizer.graph.revision == "rev"
+    assert isinstance(context.executor, KnowOpExecutor)
+    assert context.executor.knowop == (tmp_path / "knowop").resolve()
+    assert context.executor.cwd == (tmp_path / "cwd").resolve()
     # Machine paths stay off Evaluation.Config.
-    assert config.runtime.knowop.profile == ""
-    assert isinstance(config.executor, KnowOpExecutor.Config)
-    assert config.executor.knowop is None
-    assert config.executor.cwd is None
+    assert config.campaign_settings["c"].runtime.knowop.profile == ""
+    session = config.campaign_settings["c"].session
+    assert isinstance(session, KnowOpExecutor.Config)
+    assert session.knowop is None
+    assert session.cwd is None
 
 
 def test_local_runtime_keeps_explicit_executor_paths(tmp_path: Path) -> None:
@@ -82,14 +88,15 @@ def test_local_runtime_keeps_explicit_executor_paths(tmp_path: Path) -> None:
     executor = KnowOpExecutor.Config()
     executor.knowop = tmp_path / "kept-knowop"
     executor.cwd = tmp_path / "kept-cwd"
-    config.executor = executor
+    config.campaign_settings["c"].session = executor
     made = Evaluation(config)
 
     apply_local_runtime(made, load_local_runtime(local))
+    context = made.component_contexts["campaign", "c"]
 
-    assert isinstance(made.executor, KnowOpExecutor)
-    assert made.executor.knowop == tmp_path / "kept-knowop"
-    assert made.executor.cwd == tmp_path / "kept-cwd"
+    assert isinstance(context.executor, KnowOpExecutor)
+    assert context.executor.knowop == tmp_path / "kept-knowop"
+    assert context.executor.cwd == tmp_path / "kept-cwd"
 
 
 def test_local_machine_paths_fill_runtime_and_graph(tmp_path: Path) -> None:
@@ -126,15 +133,16 @@ def test_local_machine_paths_fill_runtime_and_graph(tmp_path: Path) -> None:
     graph = TrackinizerGraph.Config()
     graph.name = "baseline"
     runtime.trackinizer.graph = graph
-    config.runtime = runtime
+    config.campaign_settings["c"].runtime = runtime
     made = Evaluation(config)
 
     apply_local_runtime(made, load_local_runtime(local))
+    context = made.component_contexts["campaign", "c"]
 
-    assert made.runtime.knowop.host == "gpu"
-    assert made.runtime.knowop.profile == "p"
-    assert made.runtime.repositories["knowop"] == (tmp_path / "knowop").resolve()
-    target = made.runtime.trackinizer.graph
+    assert context.runtime.knowop.host == "gpu"
+    assert context.runtime.knowop.profile == "p"
+    assert context.runtime.repositories["knowop"] == (tmp_path / "knowop").resolve()
+    target = context.runtime.trackinizer.graph
     assert target is not None
     assert target.repository == trackinizer_repo.resolve()
     assert target.home == (tmp_path / "home").resolve()
@@ -142,7 +150,7 @@ def test_local_machine_paths_fill_runtime_and_graph(tmp_path: Path) -> None:
     assert target.command == (str((tmp_path / "trackinizer-bin").resolve()),)
     assert target.trax_command == (str((tmp_path / "trax-bin").resolve()),)
     assert target.service_key_dir == (tmp_path / "keys").resolve()
-    assert made.runtime.trackinizer.deployment.url == "http://127.0.0.1:9"
+    assert context.runtime.trackinizer.deployment.url == "http://127.0.0.1:9"
 
 
 def test_trackinizer_executable_sets_trax_command_when_no_trax_executable(
@@ -164,12 +172,13 @@ def test_trackinizer_executable_sets_trax_command_when_no_trax_executable(
     graph = TrackinizerGraph.Config()
     graph.name = "baseline"
     runtime.trackinizer.graph = graph
-    config.runtime = runtime
+    config.campaign_settings["c"].runtime = runtime
     made = Evaluation(config)
 
     apply_local_runtime(made, load_local_runtime(local))
+    context = made.component_contexts["campaign", "c"]
 
-    target = made.runtime.trackinizer.graph
+    target = context.runtime.trackinizer.graph
     assert target is not None
     expected = (str((tmp_path / "trackinizer-bin").resolve()),)
     assert target.command == expected
@@ -184,12 +193,13 @@ def test_missing_trackinizer_target_is_a_noop(tmp_path: Path) -> None:
     graph = TrackinizerGraph.Config()
     graph.name = "baseline"
     runtime.trackinizer.graph = graph
-    config.runtime = runtime
+    config.campaign_settings["c"].runtime = runtime
     made = Evaluation(config)
 
     apply_local_runtime(made, load_local_runtime(local))
+    context = made.component_contexts["campaign", "c"]
 
-    target = made.runtime.trackinizer.graph
+    target = context.runtime.trackinizer.graph
     assert target is not None
     assert target.repository is None
 

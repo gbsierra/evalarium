@@ -11,26 +11,40 @@ from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import
 
 
 if TYPE_CHECKING:
-    from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+    from evalarium.experimental.gabriel.evals.core.evaluation import (
+        Evaluation,
+    )
     from evalarium.experimental.gabriel.shared.runtime import (
         EvaluationRuntime,
         LocalRuntimeData,
     )
 
 
-def apply_local_runtime(evaluation: Evaluation, local: LocalRuntimeData) -> None:
+def apply_local_runtime(
+    evaluation: Evaluation,
+    local: LocalRuntimeData,
+) -> None:
+    """Fill machine-local settings on each component."""
+    for component in evaluation.component_contexts.values():
+        _apply_local_runtime(component.runtime, component.executor, local)
+
+
+def _apply_local_runtime(
+    runtime: EvaluationRuntime,
+    executor: object | None,
+    local: LocalRuntimeData,
+) -> None:
     """Fill machine-specific paths and pins onto a made evaluation.
 
     Runs after ``config.make()`` so ``Evaluation.Config`` and its digest stay
     portable across machines.
 
     Args:
-      evaluation: The made evaluation whose runtime and executor receive local
-        paths and pins.
+      runtime: The made runtime whose paths and pins receive local values.
+      executor: The optional executor owned by this runtime.
       local: The loaded local runtime values.
 
     """
-    runtime = evaluation.runtime
     if local.knowop.host and not runtime.knowop.host:
         runtime.knowop.host = local.knowop.host
     if local.knowop.profile and not runtime.knowop.profile:
@@ -41,7 +55,6 @@ def apply_local_runtime(evaluation: Evaluation, local: LocalRuntimeData) -> None
     _remember_repository(runtime, "priml", local.priml.repository)
     _remember_repository(runtime, "wesearch", local.wesearch.repository)
 
-    executor = evaluation.executor
     if isinstance(executor, KnowOpExecutor):
         if local.knowop.executable and executor.knowop is None:
             executor.knowop = Path(local.knowop.executable).expanduser().resolve()

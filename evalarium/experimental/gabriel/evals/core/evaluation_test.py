@@ -9,9 +9,14 @@ from treekle import json_dumps, json_loads
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
+    Benchmark,
+)
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ComponentSettings,
+)
 from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )
@@ -49,8 +54,10 @@ def _evaluation(tmp_path: Path) -> Evaluation.Config:
     evaluation = Evaluation.Config()
     evaluation.name = "roundtrip"
     evaluation.campaigns["campaign"] = campaign
-    evaluation.prompt = _prompt(evaluation_prompt)
-    runtime = evaluation.runtime
+    settings = evaluation.campaign_settings["campaign"] = ComponentSettings()
+    settings.prompt = _prompt(evaluation_prompt)
+    runtime = evaluation.campaign_settings["campaign"].runtime
+    assert isinstance(runtime, EvaluationRuntime.Config)
     runtime.trackinizer.graph = target
     return evaluation
 
@@ -61,6 +68,13 @@ def test_evaluation_config_rejects_unknown_fields() -> None:
         evaluation.__setattr__("primary_metrc", "typo")
 
 
+def test_evaluation_rejects_unnamed_benchmark_tuples() -> None:
+    config = Evaluation.Config(name="old")
+    object.__setattr__(config, "benchmarks", (Benchmark.Config(),))
+    with pytest.raises(TypeError, match="benchmarks must be a named mapping"):
+        config.make()
+
+
 def test_treekle_roundtrip_preserves_evaluation_config(tmp_path: Path) -> None:
     evaluation = _evaluation(tmp_path)
     rebuilt = json_loads(
@@ -69,11 +83,13 @@ def test_treekle_roundtrip_preserves_evaluation_config(tmp_path: Path) -> None:
         allow_imports=True,
     )
 
-    assert isinstance(rebuilt.runtime, EvaluationRuntime.Config)
-    target = rebuilt.runtime.trackinizer.graph
+    assert isinstance(
+        rebuilt.campaign_settings["campaign"].runtime, EvaluationRuntime.Config
+    )
+    target = rebuilt.campaign_settings["campaign"].runtime.trackinizer.graph
     assert isinstance(target, TrackinizerGraph.Config)
-    prompt = rebuilt.prompt
-    original_prompt = evaluation.prompt
+    prompt = rebuilt.campaign_settings["campaign"].prompt
+    original_prompt = evaluation.campaign_settings["campaign"].prompt
     assert isinstance(prompt, Prompt.Config)
     assert isinstance(original_prompt, Prompt.Config)
     assert tuple(prompt.blocks) == tuple(original_prompt.blocks)
@@ -89,6 +105,8 @@ def test_treekle_roundtrip_preserves_evaluation_config(tmp_path: Path) -> None:
 def test_traverse_replaces_the_evaluation_budget() -> None:
     evaluation = Evaluation.Config()
     evaluation.name = "budget"
+    evaluation.campaigns["campaign"] = Campaign.Config(name="campaign")
+    evaluation.campaign_settings["campaign"] = ComponentSettings()
     matches = list(traverse(evaluation, ExecutionBudget.Config))
     assert len(matches) == 1
     replacement = ExecutionBudget.Config()
@@ -96,8 +114,10 @@ def test_traverse_replaces_the_evaluation_budget() -> None:
     replacement.max_cost_usd = 1.0
     matches[0].replace(replacement)
 
-    runtime = evaluation.runtime
+    runtime = evaluation.campaign_settings["campaign"].runtime
+    assert isinstance(runtime, EvaluationRuntime.Config)
     budget = runtime.budget
+    assert isinstance(budget, ExecutionBudget.Config)
     assert budget.max_duration_seconds == 120
     assert budget.max_cost_usd == 1.0
 
@@ -106,24 +126,30 @@ def test_evaluation_make_builds_campaign_and_benchmark_runs() -> None:
     campaign = Evaluation.Config()
     campaign.name = "campaign-eval"
     campaign.campaigns["campaign"] = Campaign.Config(name="campaign")
-    campaign.skills = ("priml",)
+    campaign.campaign_settings["campaign"] = ComponentSettings(
+        session_skills=("priml",)
+    )
     made = campaign.make()
-    assert isinstance(made.executor, KnowOpExecutor)
+    assert isinstance(
+        made.component_contexts["campaign", "campaign"].executor, KnowOpExecutor
+    )
     assert made.launches_sagent
     unfinished = Evaluation.Config()
     unfinished.name = "campaign-eval"
     unfinished.campaigns["campaign"] = Campaign.Config(name="campaign")
     direct = Evaluation(unfinished)
-    assert isinstance(direct.executor, KnowOpExecutor)
-    assert made.skills == ("priml",)
+    assert isinstance(
+        direct.component_contexts["campaign", "campaign"].executor, KnowOpExecutor
+    )
+    assert made.component_contexts["campaign", "campaign"].skills == ("priml",)
     assert made.base_config_sha256
     assert made.resolved_config_sha256 == made.base_config_sha256
 
     benchmark = Evaluation.Config()
     benchmark.name = "bench-eval"
-    benchmark.benchmarks = (Benchmark.Config(),)
+    benchmark.benchmarks = {"bench": Benchmark.Config()}
     scored = benchmark.make()
-    assert scored.executor is None
+    assert scored.component_contexts["benchmark", "bench"].executor is None
     assert not scored.launches_sagent
     assert scored.benchmarks
 

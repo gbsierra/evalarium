@@ -10,6 +10,7 @@ from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.batch import EvaluationRunner
 from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ComponentSettings,
     ExecutionResult,
     PreparedRun,
 )
@@ -37,7 +38,7 @@ def _evaluation(name: str, *, status: str = "complete") -> Evaluation.Config:
     config.campaigns["c"] = Campaign.Config(name="c")
     executor = _NoOpExecutor.Config()
     executor.status = status
-    config.executor = executor
+    config.campaign_settings["c"] = ComponentSettings(session=executor)
     return config
 
 
@@ -61,7 +62,7 @@ def test_runner_records_a_failed_child(tmp_path: Path) -> None:
     )
 
     assert result.status == "failed"
-    assert result.executions[0].failure_reason == "native failure"
+    assert result.executions[0].failure_reason == "RuntimeError: native failure"
 
 
 def test_runner_applies_one_local_runtime_per_config(tmp_path: Path) -> None:
